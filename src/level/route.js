@@ -8,6 +8,7 @@ import {
   SphereGeometry,
   MeshLambertMaterial,
   MeshStandardMaterial,
+  PlaneGeometry,
   RepeatWrapping,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -51,6 +52,86 @@ function cactusGeometry() {
     parts.push(new SphereGeometry(0.22, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2).translate(s * 1.05, y + up - 0.1, 0))
   }
   return mergeGeometries(parts)
+}
+
+// A pothole decal (route.js shared, chunks.js lays one per hole on the road): a ragged
+// dark hole with a crumbled lighter rim and cracks running out, transparent outside.
+// The hole fills HOLE_IN of the quad's half-width (chunks.js scales the quad to match).
+const HOLE_IN = 0.74
+function potholeTexture() {
+  return canvasTexture(256, 256, (ctx, w) => {
+    const rand = mulberry32(911)
+    const c = w / 2
+    const R = c * HOLE_IN
+    const blob = (k, wob) => {
+      ctx.beginPath()
+      for (let n = 0; n <= 48; n++) {
+        const a = (n / 48) * Math.PI * 2
+        const rr = R * k * (1 + 0.12 * Math.sin(3 * a) + 0.06 * Math.sin(5 * a) + (rand() - 0.5) * wob)
+        const x = c + Math.cos(a) * rr
+        const y = c + Math.sin(a) * rr
+        if (n === 0) ctx.moveTo(x, y)
+        else ctx.lineTo(x, y)
+      }
+      ctx.closePath()
+    }
+    // Cracks running out from the rim into the tarmac.
+    ctx.strokeStyle = 'rgba(28,28,30,0.75)'
+    ctx.lineCap = 'round'
+    for (let k = 0; k < 9; k++) {
+      let a = rand() * Math.PI * 2
+      let rr = R * 0.95
+      ctx.lineWidth = 1.2 + rand() * 1.8
+      ctx.beginPath()
+      ctx.moveTo(c + Math.cos(a) * rr, c + Math.sin(a) * rr)
+      const steps = 3 + Math.floor(rand() * 4)
+      for (let j = 0; j < steps; j++) {
+        a += (rand() - 0.5) * 0.5
+        rr += (c - R) * (0.15 + rand() * 0.25)
+        ctx.lineTo(c + Math.cos(a) * Math.min(rr, c - 3), c + Math.sin(a) * Math.min(rr, c - 3))
+      }
+      ctx.stroke()
+    }
+    // Crumbled rim: broken lighter asphalt round the edge.
+    blob(1.1, 0.1)
+    ctx.fillStyle = 'rgba(112,110,106,0.85)'
+    ctx.fill()
+    for (let k = 0; k < 70; k++) {
+      const a = rand() * Math.PI * 2
+      const rr = R * (0.92 + rand() * 0.22)
+      ctx.fillStyle = rand() < 0.5 ? 'rgba(140,136,128,0.9)' : 'rgba(60,60,62,0.9)'
+      const sz = 2 + rand() * 5
+      ctx.fillRect(c + Math.cos(a) * rr - sz / 2, c + Math.sin(a) * rr - sz / 2, sz, sz)
+    }
+    // The hole: a dark shadowed wall into a gravelly floor.
+    blob(1, 0.06)
+    const g = ctx.createRadialGradient(c + R * 0.12, c + R * 0.1, R * 0.1, c, c, R)
+    g.addColorStop(0, '#3c3b39')
+    g.addColorStop(0.6, '#2a2a2b')
+    g.addColorStop(0.88, '#151516')
+    g.addColorStop(1, '#0d0d0e')
+    ctx.fillStyle = g
+    ctx.fill()
+    ctx.save()
+    ctx.clip()
+    for (let k = 0; k < 260; k++) {
+      const a = rand() * Math.PI * 2
+      const rr = Math.sqrt(rand()) * R * 0.85
+      const v = 60 + Math.floor(rand() * 70)
+      ctx.fillStyle = `rgba(${v},${v - 4},${v - 10},${0.5 + rand() * 0.5})`
+      const sz = 1 + rand() * 3.5
+      ctx.fillRect(c + Math.cos(a) * rr, c + Math.sin(a) * rr, sz, sz * (0.6 + rand() * 0.6))
+    }
+    // The near wall in shadow, the far wall catching light.
+    const wall = ctx.createLinearGradient(c, c - R, c, c + R)
+    wall.addColorStop(0, 'rgba(0,0,0,0.55)')
+    wall.addColorStop(0.35, 'rgba(0,0,0,0)')
+    wall.addColorStop(0.8, 'rgba(0,0,0,0)')
+    wall.addColorStop(1, 'rgba(120,118,112,0.35)')
+    ctx.fillStyle = wall
+    ctx.fillRect(0, 0, w, w)
+    ctx.restore()
+  })
 }
 
 function roadTexture() {
@@ -217,6 +298,10 @@ export function buildRoute(scene, preset) {
     cactusGeo: cactusGeometry(),
     bushGeo: mergeGeometries([new IcosahedronGeometry(0.9, 0).scale(1, 0.62, 1).translate(0, 0.42, 0), new IcosahedronGeometry(0.6, 0).scale(1, 0.7, 1).translate(0.65, 0.3, 0.2)]),
     rockGeo: new DodecahedronGeometry(1, 0).scale(1.2, 0.62, 1).translate(0, 0.22, 0),
+    // Pothole decals: a unit quad lying flat (chunks.js scales it to each hole).
+    potholeGeo: new PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
+    holeIn: HOLE_IN,
+    potholeMat: new MeshStandardMaterial({ map: potholeTexture(), roughness: 0.95, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }),
   }
   const streamer = createStreamer(root, shared, preset)
 

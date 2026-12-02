@@ -454,22 +454,19 @@ export function buildWorkshop(scene, preset) {
   const jack = mat('#d1a21f', { roughness: 0.4, metalness: 0.5 })
   for (const [z, x, h] of [[BUS.wheel.front, 2.0, 0.5], [BUS.wheel.rear, BUS.wheel.x, 0.15]]) {
     for (const s of [-1, 1]) {
-      cyl(stands, 0.1, 0.1, h, jack, s * x, h / 2 + 0.05, z, { seg: 8 })
+      cyl(stands, 0.1, 0.1, h + BUS.lift, jack, s * x, (h + BUS.lift) / 2 + 0.05, z, { seg: 8 })
       cyl(stands, 0.18, 0.4, 0.14, jack, s * x, 0.07, z, { seg: 8 })
     }
   }
-  stands.position.set(B.x, 0, B.z)
-  stands.scale.setScalar(S)
-  const standMesh = new Group()
-  standMesh.add(stands)
-  root.add(bake(standMesh, true))
+  // Children of the wreck (its frame, scale and visibility): they go when the ride bus replaces it.
+  wreck.root.add(bake(stands, true))
   // The wreck is solid; trip.js switches this off once the walk-in ride bus replaces it.
   const wreckLen = BUS.hood.z1 + 0.3 - (BUS.z0 - 0.3)
   const wreckCollider = solidLocal(O.x, O.z, 0, BUS.W * S, BUS.roof * S, wreckLen * S, B.x, B.z + (BUS.hood.z1 + BUS.z0) * 0.5 * S)
 
   // A loose cable hanging off the wreck's nose: sways gently.
   const cablePivot = new Group()
-  cablePivot.position.set(B.x - 2.4 * S, 1.9 * S, B.z + 12.3 * S)
+  cablePivot.position.set(B.x - 2.4 * S, (1.9 + BUS.lift) * S, B.z + 12.3 * S)
   cablePivot.scale.setScalar(S)
   const curve = new CatmullRomCurve3([new Vector3(0, 0, 0), new Vector3(0.1, -0.5, 0.25), new Vector3(-0.05, -1.1, 0.3), new Vector3(0.05, -1.5, 0.15)])
   const cable = new Mesh(new TubeGeometry(curve, 16, 0.035, 5), mat('#2a2522', { roughness: 0.8 }))

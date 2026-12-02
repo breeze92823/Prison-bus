@@ -1,20 +1,20 @@
 // Colyseus link to ../Prison-bus-backend (room "world").
 // Saving: a signed-in player's save of record is on the server. On join it answers `progress`
 // (the stored save: economy.hydrate), `noProgress` { persisted } (persisted: a new account, whose
-// first save is this browser's guest progress; otherwise a guest or no database: nothing is sent)
+// first save is this tab's guest progress; otherwise a guest or no database: nothing is sent)
 // or `serverError` (the save could not be read: never overwrite it). From then on
 // economy.snapshot() is sent as `saveProgress` whenever it changed, at most every NET.saveEvery s,
-// and when the tab hides or closes. economy.js keeps a localStorage copy throughout, so guests and
-// offline play keep their progress in this browser.
+// and when the tab hides or closes. The server's save is the only one: none is kept in the
+// browser, so guests and offline play lose their progress when the page is closed or reloaded.
 // Presence: this player's lobby pose, held item, Bloxity look and emote go up; the roster and the
 // leaderboards come down.
 // Identity: a signed-in player sends their Boxity game token; the server verifies it with Boxity
 // and uses only the account id it gets back.
-// Never throws and never blocks play: with no server (or an unreachable one) the game runs on the
-// local save and keeps trying to connect.
+// Never throws and never blocks play: with no server (or an unreachable one) the game runs
+// unsaved and keeps trying to connect.
 import { Client } from '@colyseus/sdk'
 import { DEV_MODE, NET, SERVER_URL } from './config.js'
-import { addPlaytime, claimFor, hydrate, persist, snapshot } from './economy.js'
+import { addPlaytime, claimFor, hydrate, snapshot } from './economy.js'
 import {
   authState,
   boxityEnv,
@@ -313,7 +313,7 @@ async function connect() {
     // relay~room lets an invited friend join this exact room through its pod's relay (bloxity.js locateRoom).
     updateRoom(relay ? `${relay}~${room.roomId}` : room.roomId)
   } catch (err) {
-    console.info(`[net] could not reach the server (retrying in ${retryIn}s); progress stays in this browser`, err?.message ?? err)
+    console.info(`[net] could not reach the server (retrying in ${retryIn}s); progress is not being saved`, err?.message ?? err)
     setTimeout(connect, retryIn * 1000)
     retryIn = Math.min(retryIn * 2, NET.retryMax)
   } finally {
@@ -342,18 +342,14 @@ export function initNet({ replaced } = {}) {
     addPlaytime(1)
     if (performance.now() - savedAt >= NET.saveEvery * 1000) saveNow()
   }, 1000)
-  const flush = () => {
-    persist()
-    saveNow()
-  }
   window.addEventListener('pagehide', () => {
-    flush()
+    saveNow()
     // Leave on purpose, so no stand-in lingers in the others' lobby while the server waits for a
     // reconnect. A page restored from the back/forward cache rejoins (onLeave).
     net.room?.leave()?.catch?.(() => {})
   })
-  document.addEventListener('visibilitychange', () => document.hidden && flush())
-  if (!hasServer()) return console.info('[net] no server configured; progress stays in this browser')
+  document.addEventListener('visibilitychange', () => document.hidden && saveNow())
+  if (!hasServer()) return console.info('[net] no server configured; progress is not saved')
   // The platform switched environment (e.g. to stage): leave, and resolve against the new one.
   onEnvironmentChanged(() => {
     if (!SERVER_URL && net.room && boxityEnv().playUrl !== playUrl) net.room.leave()?.catch?.(() => {})

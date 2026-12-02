@@ -1,7 +1,7 @@
 import { inputState } from './input.js'
 import { player } from './player.js'
 import { segmentClear } from './physics.js'
-import { isFirstPerson, onModeChanged, setMode } from './modes.js'
+import { isFirstPerson, onModeChanged } from './modes.js'
 import { CAMERA, PHYSICS } from './config.js'
 
 // One camera, two modes (modes.js). Character mode is a third-person chase cam
@@ -9,7 +9,7 @@ import { CAMERA, PHYSICS } from './config.js'
 // player, ONE smoothing stage on the followed point, eased wheel zoom, sprint
 // FOV, and a ray against static colliders pulls the boom in so it never sits
 // inside a wall. Player mode puts the camera at eye height looking along
-// yaw/pitch. Wheel in past minDistance -> player mode; wheel out -> character.
+// yaw/pitch. main.js picks the mode per world (lobby: character, ride: player).
 const state = { yaw: 0, pitch: CAMERA.startPitch }
 const TELEPORT_DISTANCE = 15 // a same-frame jump bigger than this is a respawn: snap
 
@@ -43,19 +43,13 @@ export function syncYawToPlayer() {
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v)
 
-// Entering first person keeps the view direction; leaving it backs the boom out
-// a little so a single wheel notch doesn't flip straight back in. (The
-// listener also runs once at registration; that call keeps the resting boom.)
-let modeSeen = false
+// Entering first person keeps the view direction; going back to third person
+// resets the pitch (the boom keeps the player's zoom).
 onModeChanged((mode) => {
-  const first = !modeSeen
-  modeSeen = true
-  if (first) return
   if (mode === 'player') {
     state.pitch = clamp(state.pitch * 0.5, -CAMERA.firstPersonPitch, CAMERA.firstPersonPitch) // + = looking down in both modes
   } else {
     state.pitch = CAMERA.startPitch
-    zoomTarget = zoomEased = CAMERA.minDistance + 2
   }
 })
 
@@ -67,15 +61,9 @@ export function update(camera, dt) {
   const fp = isFirstPerson()
   state.pitch = fp ? clamp(state.pitch, -CAMERA.firstPersonPitch, CAMERA.firstPersonPitch) : clamp(state.pitch, CAMERA.minPitch, CAMERA.maxPitch)
 
-  // Wheel: zoom the boom, or cross between the two modes at its inner end.
+  // Wheel / pinch: zooms the third-person boom (never switches mode).
   if (inputState.zoom !== 0) {
-    if (fp) {
-      if (inputState.zoom > 0) setMode('character')
-    } else {
-      const next = zoomTarget + inputState.zoom * CAMERA.zoomStep
-      if (next < CAMERA.minDistance && inputState.zoom < 0) setMode('player')
-      else zoomTarget = clamp(next, CAMERA.minDistance, CAMERA.maxDistance)
-    }
+    if (!fp) zoomTarget = clamp(zoomTarget + inputState.zoom * CAMERA.zoomStep, CAMERA.minDistance, CAMERA.maxDistance)
     inputState.zoom = 0
   }
 

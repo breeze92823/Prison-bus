@@ -1,4 +1,4 @@
-import { CAMPS, HAZARDS, NG_LEVEL, SIDEROADS, STATIONS, STOPS, STREAM, TERRAIN, TRIP } from '../config.js'
+import { CAMPS, HAZARDS, NG_LEVEL, POTHOLES, SIDEROADS, STATIONS, STOPS, STREAM, TERRAIN, TRIP } from '../config.js'
 import { areaNum } from './areas.js'
 import { mulberry32 } from '../textures.js'
 
@@ -53,13 +53,22 @@ const RISE_W = R.map((r) => (Math.PI * 2) / r.w)
 const RISE_P = R.map((r) => (r.phase ?? bendRand() * Math.PI * 2))
 let RISE_Y0 = 0 // the sines' value where the ramp starts, so the road leaves the flat at 0
 for (let n = 0; n < RISE_A.length; n++) RISE_Y0 += RISE_A[n] * Math.sin(RI[0] * RISE_W[n] + RISE_P[n])
-// Height of the road's centreline at route z before the station flats.
+// The mountain pass (TRIP.pass): one more long sine, only where the area has `pass`.
+const PASS_A = TRIP.pass.a
+const PASS_W = (Math.PI * 2) / TRIP.pass.w
+const PASS_P = mulberry32(STREAM.seed + 77)() * Math.PI * 2
+// Height of the road's centreline at route z before the station flats. Each area
+// scales the hills (`hills`: flat desert, steep mountains) and the mountain areas
+// add the pass, so the road climbs over saddles there and runs level in the desert.
 function rawRoadY(z) {
   const k = riseK(z)
   if (k === 0) return 0
   let y = 0
   for (let n = 0; n < RISE_A.length; n++) y += RISE_A[n] * Math.sin(z * RISE_W[n] + RISE_P[n])
-  return k * (y - RISE_Y0)
+  y = y * areaNum(z, 'hills') - RISE_Y0
+  const pass = areaNum(z, 'pass')
+  if (pass > 0) y += pass * PASS_A * (1 - Math.cos(z * PASS_W + PASS_P)) // 0..2a: always a climb, never a trench
+  return k * y
 }
 // Height of the road's centreline at route z (m above the yard): level through
 // each fuel station's forecourt, easing back onto the hills over STATIONS.flatten m.
@@ -520,6 +529,13 @@ export function onSideRoad(x, z, pad = 0.6) {
   return sideRoadDist(r, x, z, sdTmp).d < SR.halfWidth - pad
 }
 // Is (x, z) on (or within pad m of) a side road or its lot? Keeps trees and fences off them.
+// Is route (x, z) inside one of a side road's buildings (farm barn, quarry cabin...)?
+export function sideSolidAt(x, z) {
+  const r = sideRoadAt(x, z)
+  if (!r) return false
+  for (const s of r.solids) if (Math.hypot(x - s.x, z - s.z) < s.r) return true
+  return false
+}
 export function sideZone(x, z, pad = 0) {
   const r = sideRoadAt(x, z)
   if (!r) return false
@@ -548,11 +564,89 @@ export function landY(x, z) {
   return out
 }
 
-// What a wheel at route (x, z) rests on: the road surface, else the land.
+// What a wheel at route (x, z) rests on: the road surface (less any pothole), else the land.
 export function groundY(x, z) {
+  const u = crossOffset(x, z)
+  if (Math.abs(u) <= HALF) return roadSurfaceY(z, u) - potholeY(x, z)
+  return landY(x, z) + 0.06
+}
+// The smooth surface only (no potholes): the bus's grade and the body's rest pose.
+export function smoothGroundY(x, z) {
   const u = crossOffset(x, z)
   if (Math.abs(u) <= HALF) return roadSurfaceY(z, u)
   return landY(x, z) + 0.06
+}
+// Is route (x, z) on the tarmac (not the gravel shoulder or beyond)?
+export const onTarmac = (x, z) => Math.abs(crossOffset(x, z)) <= TRIP.roadHalf
+// Smooth value noise in [-1, 1] (seeded): road roughness for the bus's suspension.
+export const roadNoise = (x, z) => vnoise(x, z)
+
+// --- Potholes (POTHOLES in config) ---
+// Seeded per chunk (the same holes every trip), in clusters in one lane, more in
+// rough areas and further down the road. Each: { x, z, u, r, d, rot } (route x / z,
+// u across the road, radius, depth, a turn for the decal). Kept off stops, junctions,
+// hazards, gantries and the depot road; a cluster stays inside its chunk.
+const PH = POTHOLES
+const holeCache = new Map()
+const NO_HOLES = []
+export function potholesIn(i) {
+  if (i < 0 || i >= chunkCount) return NO_HOLES
+  let list = holeCache.get(i)
+  if (list) return list
+  list = []
+  const r = chunkRand(i, 9091)
+  const cs = chunkStart(i)
+  const C = STREAM.chunk
+  const mid = cs + C / 2
+  const along = Math.max(0, Math.min(1, (mid - G.z) / L))
+  const mean = PH.perChunk * areaNum(mid, 'potholes') * (1 + PH.grow * along)
+  const clusters = Math.floor(mean + r() * 1.6 - 0.3)
+  for (let c = 0; c < clusters && list.length < PH.max; c++) {
+    const z = cs + 8 + r() * (C - 16)
+    const lane = r() < 0.5 ? -1 : 1
+    const u0 = lane * (1.2 + r() * (TRIP.roadHalf - 2.6))
+    const n = 1 + Math.floor(r() * PH.cluster)
+    const rs = [r(), r(), r(), r(), r(), r(), r(), r(), r(), r(), r(), r(), r(), r(), r(), r()]
+    if (z - G.z < PH.start || z > roadEnd - 400) continue
+    if (stationNear(z, MAX_LEN / 2 + PH.clear) || junctionNear(z, PH.clear)) continue
+    if (HAZARD_LIST.some((h) => Math.abs(h.z - z) < PH.clear)) continue
+    if (TRIP.checkpoints.some((f) => Math.abs(G.z + f * L - z) < PH.clear)) continue
+    for (let k = 0; k < n && list.length < PH.max; k++) {
+      const hz = z + (k === 0 ? 0 : (rs[k * 3] - 0.5) * 9)
+      const hu = Math.max(-TRIP.roadHalf + 0.8, Math.min(TRIP.roadHalf - 0.8, u0 + (k === 0 ? 0 : (rs[k * 3 + 1] - 0.5) * 3.2)))
+      const big = k === 0 ? 1 : 0.55 + rs[k * 3 + 2] * 0.45
+      const rad = (PH.r[0] + (PH.r[1] - PH.r[0]) * rs[15 - k]) * big
+      const dz = centerX(hz + 0.5) - centerX(hz - 0.5)
+      const len = Math.hypot(dz, 1)
+      list.push({ x: centerX(hz) + hu / len, z: hz - (dz * hu) / len, u: hu, r: rad, d: PH.d[0] + (PH.d[1] - PH.d[0]) * Math.min(1, rad / PH.r[1]) * (0.6 + 0.4 * rs[14 - k]), rot: rs[13 - k] * Math.PI * 2 })
+    }
+  }
+  list.sort((a, b) => a.z - b.z)
+  holeCache.set(i, list)
+  return list
+}
+// How deep the road is holed at route (x, z) (0 = whole tarmac). A flat-bottomed bowl
+// with a steep, slightly ragged rim, so a wheel drops in and thumps out the far side.
+export function potholeY(x, z) {
+  const list = potholesIn(chunkIndex(z))
+  let d = 0
+  for (let k = 0; k < list.length; k++) {
+    const h = list[k]
+    const dz = z - h.z
+    if (dz > h.r * 1.2) continue
+    if (dz < -h.r * 1.2) break
+    const dx = x - h.x
+    const q = dx * dx + dz * dz
+    const rr = h.r * 1.15
+    if (q >= rr * rr) continue
+    const a = Math.atan2(dz, dx)
+    const edge = h.r * (1 + 0.12 * Math.sin(3 * a + h.rot) + 0.06 * Math.sin(5 * a - h.rot))
+    const t = Math.sqrt(q) / edge
+    if (t >= 1) continue
+    const s = Math.min(1, (1 - t) / 0.35) // the rim drops over the outer 35%
+    d = Math.max(d, h.d * s * s * (3 - 2 * s))
+  }
+  return d
 }
 
 // --- Chunks: STREAM.chunk metres of road each, chunk 0 starts at the gate ---

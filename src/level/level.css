@@ -198,16 +198,6 @@ body.in-workshop .hud-pass {
   border-radius: 0.2em;
   background: linear-gradient(#2b2f35 0 20%, #d8262c 20%);
 }
-.rp-ico.gravel {
-  background: radial-gradient(circle at 30% 60%, #8d877c 0 22%, transparent 24%), radial-gradient(circle at 65% 45%, #a89a84 0 26%, transparent 28%), #5a4a38;
-}
-.rp-ico.plank {
-  border-radius: 0.15em;
-  background: repeating-linear-gradient(90deg, #7a5a3c 0 30%, #5e4430 30% 34%);
-}
-.rp-ico.tree {
-  background: radial-gradient(circle, #c8a26e 0 30%, #5b4332 34%);
-}
 .rp-tip {
   margin-top: 0.4em;
   font-size: 0.85em;
@@ -613,4 +603,14 @@ body.ordering .touch-root {
     width: clamp(220px, 34vw, 300px);
     padding: 0.5em 0.8em 0.7em;
   }
+}
+
+/* Speed vignette (trip.js): the screen's edges darken as the bus picks up speed. */
+.speed-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(ellipse at 50% 55%, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+  transition: opacity 0.25s linear;
 }

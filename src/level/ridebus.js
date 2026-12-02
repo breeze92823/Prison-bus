@@ -1,8 +1,9 @@
-import { Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, TorusGeometry } from 'three'
+import { BoxGeometry, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, SphereGeometry, TorusGeometry } from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { CHARACTER_COLORS } from '../config.js'
 import { bake } from '../bake.js'
 import { neon } from '../propkit.js'
-import { BUS, makeBus } from '../lobby/bus.js'
+import { BUS, makeBus, STEPS } from '../lobby/bus.js'
 import { box, canvasTexture, cyl, INSET, mat, roundRect, signText } from '../lobby/kit.js'
 
 // The drivable bus: the hollow rusty shell (bus.js `hollow`, 2.4x a real bus)
@@ -19,6 +20,7 @@ import { box, canvasTexture, cyl, INSET, mat, roundRect, signText } from '../lob
 // the driver and the door, a printer, and a cage behind the driver.
 // Faces +Z like every bus; metres in the bus frame. Static parts are baked; the
 // steering wheel, hands, speedo needle, front wheels and door leaves move.
+const WHEEL_MESH = [1, 0, 3, 2] // suspension.js wheel -> bus.js wheel
 const DS = BUS.door.side // -1: door on -X, the driver on +X
 const HW = BUS.W / 2
 const HALF = HW - BUS.T - 0.02 // inner half width (3.36)
@@ -41,7 +43,7 @@ const SEAT_DX = 0.675 // seat centre either side of the bench centre
 const BACK_Z = -11.4 // full-width back bench
 const BACK_X = [-2.55, -0.85, 0.85, 2.55]
 // Rear wheel wells (inside, by the walls).
-const WELL = { x0: 2.5, top: 1.95, z0: BUS.wheel.rear - 1.05, z1: BUS.wheel.rear + 1.05 }
+const WELL = { x0: 2.5, top: 1.95, z0: BUS.wheel.rear - BUS.arch.half - 0.05, z1: BUS.wheel.rear + BUS.arch.half + 0.05 }
 
 // Where riders sit and stand, in the bus frame. Seat spots are the avatar's feet
 // (the seated pose hangs off them: the seat top is 0.93 m above); `stand` is
@@ -83,6 +85,8 @@ export const SOLIDS = (() => {
     [PX0 - STEP_W + HALF, 1.5 - DECK, 0.3, (PX0 - STEP_W - HALF) / 2, DECK, Z1 - 0.15], // ledge, door side
     [0.6, 1.3, 0.62, DRV.x, PLAT, DRV.z - 0.05], // driver's seat
   ]
+  // Boarding steps outside the door, down to the ground (bus.js STEPS).
+  for (const [x0, x1, top] of STEPS) s.push([x1 - x0, top + BUS.lift, door.z1 - door.z0 - 0.3, DS * ((x0 + x1) / 2), -BUS.lift, (door.z0 + door.z1) / 2])
   // Benches: seat block + backrest (a little narrower than drawn, so the aisle stays walkable).
   for (const z of ROWS) {
     for (const k of [-1, 1]) {
@@ -273,6 +277,52 @@ function cockpit(g) {
 const MON = { x: DRV.x - 0.7, y: PLAT + 1.025, z: DRV.z + 0.91, ry: 0 }
 MON.ry = Math.atan2(DRV.x - MON.x, DRV.z + 0.01 - MON.z)
 
+// A bobblehead on the dash by the driver's side window (a generic guard: cap, badge,
+// on a spring neck): its head nods and wobbles with the bus (trip.js drives setSwing).
+function bobblehead() {
+  const g = new Group()
+  const navy = mat('#25366e', { roughness: 0.55 })
+  const skin = mat('#e0b48e', { roughness: 0.6 })
+  const gold = mat('#e2b33c', { roughness: 0.35, metalness: 0.6 })
+  const dark = mat('#1b1c20', { roughness: 0.5 })
+  cyl(g, 0.06, 0.065, 0.025, dark, 0, 0.0125, 0, { seg: 14 }) // base
+  cyl(g, 0.045, 0.05, 0.12, navy, 0, 0.085, 0, { seg: 12 }) // body
+  box(g, 0.025, 0.03, 0.006, gold, 0.022, 0.11, 0.046) // badge
+  for (const k of [-1, 1]) cyl(g, 0.014, 0.014, 0.08, navy, k * 0.055, 0.1, 0, { rz: k * 0.35, seg: 6 }) // arms
+  const neck = new Group()
+  neck.position.y = 0.15
+  g.add(neck)
+  cyl(neck, 0.008, 0.008, 0.03, mat('#b9bcc2', { metalness: 0.8, roughness: 0.3 }), 0, 0.015, 0, { seg: 6 }) // the spring
+  const head = new Mesh(new SphereGeometry(0.06, 14, 10), skin)
+  head.position.y = 0.075
+  head.scale.set(1, 1.05, 0.95)
+  neck.add(head)
+  cyl(neck, 0.058, 0.062, 0.035, navy, 0, 0.12, 0, { seg: 14 }) // cap
+  box(neck, 0.08, 0.008, 0.05, navy, 0, 0.105, 0.05) // peak
+  box(neck, 0.018, 0.016, 0.004, gold, 0, 0.125, 0.06) // cap badge
+  for (const k of [-1, 1]) box(neck, 0.012, 0.012, 0.004, dark, k * 0.022, 0.08, 0.056) // eyes
+  box(neck, 0.03, 0.006, 0.004, mat('#8a3b33'), 0, 0.05, 0.056) // a stern mouth
+  return { g, neck }
+}
+
+// Hand straps hanging off the ceiling grab rails (one InstancedMesh): they swing as one,
+// each a beat behind the one in front, with the bus's accelerations (setSwing).
+const STRAP_TOP = CEIL - 0.6
+function strapMesh() {
+  const len = 0.36
+  const geo = mergeGeometries([
+    new BoxGeometry(0.035, len, 0.012).translate(0, -len / 2, 0),
+    new TorusGeometry(0.06, 0.013, 6, 14).translate(0, -len - 0.055, 0),
+  ])
+  const zs = []
+  for (let z = Z0 + 1.6; z < PZ0 - 0.9; z += 1.5) zs.push(z)
+  const spots = []
+  for (const s of [-1, 1]) for (const z of zs) spots.push({ x: s * 0.95, z })
+  const m = new InstancedMesh(geo, mat('#26272b', { roughness: 0.6 }), spots.length)
+  m.frustumCulled = false
+  return { m, spots }
+}
+
 // Hands gripping the wheel at ten and two (children of the wheel, so they turn with it).
 function hands(steering) {
   const skin = mat(CHARACTER_COLORS.skin, { roughness: 0.7 })
@@ -367,7 +417,7 @@ function upgradeParts() {
 }
 
 export function buildRideBus() {
-  const bus = makeBus('wreck', { hollow: true })
+  const bus = makeBus('wreck', { hollow: true, lift: false }) // trip.js lifts the whole pose by BUS.lift
   const root = new Group()
   root.add(bus.root)
   const inside = new Group()
@@ -439,12 +489,46 @@ export function buildRideBus() {
   const grip = hands(steering)
   root.add(wheelPivot)
 
+  // The dash bobblehead and the hand straps (animated by setSwing).
+  const bob = bobblehead()
+  bob.g.position.set(3.2, PLAT + 0.86, Z1 - 0.26)
+  bob.g.rotation.y = Math.PI + 0.5 // faces the driver
+  root.add(bob.g)
+  const straps = strapMesh()
+  root.add(straps.m)
+  const so = new Object3D()
+  const setStraps = (fore, side) => {
+    straps.spots.forEach((p, i) => {
+      // Straps further back lag a little (the swing runs down the bus).
+      const lag = 1 - 0.04 * (i % (straps.spots.length / 2))
+      so.position.set(p.x, STRAP_TOP, p.z)
+      so.rotation.set(fore * lag, 0, side * lag)
+      so.updateMatrix()
+      straps.m.setMatrixAt(i, so.matrix)
+    })
+    straps.m.instanceMatrix.needsUpdate = true
+  }
+  setStraps(0, 0)
+
   // Front wheels steer about Y after rolling about X.
   for (const w of bus.wheels.slice(0, 2)) w.rotation.order = 'YXZ'
 
   return {
     root,
     roll: (d) => bus.roll(d),
+    // Swinging things in the cabin: fore / side = the straps' swing (rad about X / Z),
+    // nodX / nodZ = the bobblehead's head tilt (rad, bus frame).
+    setSwing(fore, side, nodX, nodZ) {
+      setStraps(fore, side)
+      // The figure is turned to face the driver: turn the bus-frame tilt into its own frame.
+      const a = -bob.g.rotation.y
+      bob.neck.rotation.set(nodX * Math.cos(a) - nodZ * Math.sin(a), 0, nodX * Math.sin(a) + nodZ * Math.cos(a))
+    },
+    // Each wheel's offset below the body's rest (suspension.js drop, its wheel order:
+    // front +X, front -X, rear +X, rear -X; bus.js orders front -X, front +X, rear -X, rear +X).
+    setWheelDrop(drop) {
+      for (let i = 0; i < 4; i++) bus.wheels[WHEEL_MESH[i]].position.y = BUS.wheel.cy - drop[i]
+    },
     // steer -1..1 (steering wheel), steerAngle (front wheels, rad), speed in mph for the needle.
     setControls(steer, steerAngle, mph) {
       for (const w of bus.wheels.slice(0, 2)) w.rotation.y = steerAngle
@@ -465,7 +549,7 @@ export function buildRideBus() {
       const key = variant + '|' + armored
       if (key === skinKey) return
       skinKey = key
-      const body = makeBus(variant, { hollow: true, armored, wheels: false }).root.children[0]
+      const body = makeBus(variant, { hollow: true, armored, wheels: false, lift: false }).root.children[0]
       bus.root.remove(skinBody)
       bus.root.add(body)
       skinBody = body

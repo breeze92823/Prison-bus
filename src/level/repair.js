@@ -18,7 +18,7 @@ import { createGuide } from './guide.js'
 //            nothing). Carry it to the glowing slot under the hood and hold E.
 // The guide (guide.js) trails chevrons to the current target; the objective card
 // lists what is left. Once the bus is fixed the guide leads to its front door while
-// deps.canBoard() is true; tutorial.js takes over from there (cage, fuel, the road).
+// deps.canBoard() is true; tutorial.js takes over from there (cage, fuel).
 //   deps: { sfx, hud, onComplete(), canBoard(), held() (hotbar item id), selectTool(id) }
 const O = WORKSHOP.origin
 const R = REPAIR

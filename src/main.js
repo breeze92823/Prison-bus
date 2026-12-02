@@ -1,5 +1,5 @@
 import { ACESFilmicToneMapping, Clock, Group, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from 'three'
-import { CAMERA, CLOCK, COARSE_POINTER, FOG, HEALTH, PHYSICS, REPAIR, RENDER, TRIP, WORKSHOP } from './config.js'
+import { CAMERA, CLOCK, COARSE_POINTER, FOG, HEALTH, LOBBY_SETUP, PHYSICS, REPAIR, RENDER, TRIP, WORKSHOP } from './config.js'
 import * as bloxity from './bloxity.js'
 import { initNet, net, onLeaderboard, saveNow, sendPose, sendStatus, syncAvatar } from './net.js'
 import { createPlatform } from './platform.js'
@@ -8,7 +8,7 @@ import { inputState, install as installInput, isKeyDown, onKey } from './input.j
 import { installTouch } from './touch.js'
 import { createPlayerBody, interpolate as interpolatePlayer, player, resetPlayer, respawn } from './player.js'
 import { getCameraSensitivity, setCameraSensitivity, syncYawToPlayer, update as updateCamera } from './camera.js'
-import { onModeChanged, toggleMode } from './modes.js'
+import { onModeChanged, setMode, toggleMode } from './modes.js'
 import { bodyCount, initPhysics, stepPhysics } from './physics.js'
 import { initOrigin, origin, resetOrigin } from './origin.js'
 import { createLighting } from './lighting.js'
@@ -16,7 +16,7 @@ import { createPostFx } from './postfx.js'
 import { setNeonBloom } from './propkit.js'
 import { createQuality } from './quality.js'
 import { isMuted, setMasterVolume, setMusicVolume, setMuted, sfx, startAmbience, updateAmbience } from './audio.js'
-import { addRideBonus, charge, claimReward, claimed, economy, onEconomy } from './economy.js'
+import { addRideBonus, charge, claimReward, claimed, economy, keepForReload, onEconomy, owns } from './economy.js'
 import { createHud } from './hud/hud.js'
 import { createHunger } from './hunger.js'
 import { clock as gameClock } from './clock.js'
@@ -34,6 +34,9 @@ import { createStations } from './level/station.js'
 import { createMap } from './level/map.js'
 import { createStops } from './level/stops.js'
 import { createMenu } from './hud/menu.js'
+import { createLobbySetup } from './hud/lobbysetup.js'
+import { needsReload, runMode, saveSetup, setup as runSetup } from './runsetup.js'
+import { PAD_HALF, PAD_X, PAD_Z } from './lobby/pads.js'
 import { createReport } from './hud/report.js'
 import { createPrisoners } from './level/prisoners.js'
 import { createCombat } from './level/combat.js'
@@ -41,6 +44,7 @@ import { createHazards } from './level/hazards.js'
 import { createCamps } from './level/camps.js'
 import { hasUpgrade } from './level/upgrades.js'
 import { createWeather } from './level/weather.js'
+import { createBusFx } from './level/busfx.js'
 import { LAST_ROUTE, ROUTE, nextRoute, payOut, score } from './level/finale.js'
 import { run } from './level/runstats.js'
 import { createFinaleCard } from './hud/finale.js'
@@ -60,6 +64,8 @@ let lighting = null
 let stations = null
 let roadMap = null
 let menu = null
+let lobbySetup = null // the Create Lobby panel a bus pad opens (hud/lobbysetup.js)
+let setupPad = -1 // the pad it was opened from
 let prisoners = null
 let combat = null
 let hazards = null
@@ -158,9 +164,32 @@ const beforeLobby = new Set(scene.children)
 lobby = buildLobby(scene, preset, {
   sfx,
   leaderboardRows,
+  // Stepping on a pad opens the Create Lobby panel; walking off closes it.
+  onPadEnter(i) {
+    setupPad = i
+    lobbySetup?.open()
+  },
+  onPadLeave: () => lobbySetup?.close(),
+  lobbyInfo: () => ({ max: runSetup.maxPlayers, friends: runSetup.friendsOnly }),
   // The player's bus has gone through the gate: black out and take them to the workshop.
+  // A chapter or road length other than the one built at load reloads the page first
+  // (config.js reads them at load), then departs straight away (LOBBY_SETUP.autostartKey).
   onDepart() {
     fade.style.opacity = '1'
+    if (needsReload()) {
+      saveSetup()
+      saveNow()
+      try {
+        sessionStorage.setItem(LOBBY_SETUP.autostartKey, '1')
+      } catch {
+        // No session storage: they land in the lobby and step on a pad again.
+      }
+      setTimeout(() => {
+        keepForReload() // guests have no server save to come back to
+        location.reload()
+      }, 900)
+      return
+    }
     setTimeout(() => {
       enterWorkshop()
       fade.style.opacity = '0'
@@ -257,13 +286,22 @@ const trip = createTrip(workshop, rideBus, {
     platform.death.cancel() // arrived while the death card was up: settle it first
     const result = score({ delivered: prisoners.roster.length, condition: trip.condition, hours: (gameClock.day - 1) * 24 + gameClock.hours })
     payOut(result)
+    claimReward('round-won', [], 0) // unlocks Hardcore (runsetup.js)
+    const mode = runMode()
+    if (mode.reward && !owns(mode.reward)) {
+      claimReward(`${runSetup.mode}-win`, [mode.reward], 0)
+      hud.toast(`${mode.name} cleared! You won the Spiked Warden bus. Equip it in BUS SKINS.`, 'good')
+    }
     finaleCard.show(result, {
       canNext: ROUTE < LAST_ROUTE,
       onChoice(choice) {
         if (choice === 'next' && nextRoute()) {
           hud.toast(`Building Route ${ROUTE + 1}...`, 'good')
           saveNow()
-          blackout(() => setTimeout(() => location.reload(), 600), 700)
+          blackout(() => setTimeout(() => {
+            keepForReload()
+            location.reload()
+          }, 600), 700)
           return
         }
         blackout(() => {
@@ -281,6 +319,7 @@ function setWorld(next) {
   platform.death.cancel() // a ride ending (or starting) never leaves the death card up
   where = next
   const inLobby = next === 'lobby'
+  setMode(inLobby ? 'character' : 'player') // third person in the lobby, first person on a ride
   if (inLobby) resetOrigin() // the lobby is only ever seen at origin 0
   if (inLobby) lighting.setHaze(null, 0) // the road's area haze stays on the road
   if (inLobby) lighting.clearClock() // the lobby is always in daylight
@@ -459,6 +498,21 @@ stations = createStations({ scene, sfx, hud, trip })
 roadMap = createMap({ trip, sfx, onOpen: () => document.exitPointerLock?.() })
 // Diners and mechanic garages (stops.js) open their menus in this panel (hud/menu.js).
 menu = createMenu({ sfx })
+// The Create Lobby panel (bus pads): OKAY starts that pad's countdown, EXIT steps the player
+// back off it.
+lobbySetup = createLobbySetup({
+  sfx,
+  hud,
+  onOkay() {
+    saveSetup()
+    lobby.pads.confirm(setupPad)
+    hud.toast(`${runMode().name} · Chapter ${runSetup.chapter}: stay on the pad to depart!`, 'good')
+  },
+  onExit() {
+    lobby.pads.cancel(setupPad)
+    if (setupPad >= 0) teleport(PAD_X[setupPad], 0.3, PAD_Z + PAD_HALF + 2.5, Math.PI)
+  },
+})
 const stops = createStops({ trip, hud, sfx, hunger: { get value() { return hunger.value }, set: (v) => hunger.set(v) }, menu, tutorialActive: () => tutorial.active, onPolice: (st) => prisoners.atDoors(st), policeWaiting: (st) => prisoners.waitingAt(st) })
 // Police stations: Criminal Reports, prisoners seated in the bus, their pay (prisoners.js).
 const report = createReport({ sfx })
@@ -478,6 +532,23 @@ combat = createCombat({
     hud.setHealth(0)
     menu?.close()
     roadMap?.close()
+    if (runMode().revives === false) {
+      // Hardcore: no revives, the run is over (no bill either).
+      platform.death.open({
+        title: 'RUN OVER',
+        text: `${attacker ? `${attacker.p.name} got the better of you.` : 'You were knocked out.'} Hardcore has no revives.`,
+        bill: 0,
+        ms: 1400,
+        respawn() {
+          trip.reset()
+          setWorld('lobby')
+          respawn()
+          syncYawToPlayer()
+          hud.toast('Hardcore run over. Back in the yard: pick a bus to try again!', 'bad')
+        },
+      })
+      return
+    }
     platform.death.open({
       title: 'KNOCKED OUT',
       text: attacker ? `${attacker.p.name} got the better of you.` : 'You were knocked out.',
@@ -511,13 +582,15 @@ hazards = createHazards({ trip, hud, sfx, menu, combat, prisoners })
 camps = createCamps({ trip, hud, sfx, combat, hazards })
 // Weather on the road: rain, storms, fog, snow, dust (weather.js).
 weather = createWeather({ scene, lighting, hud, sfx, trip })
+// Dust, spray, exhaust, pothole grit and sparks round the driven bus (busfx.js).
+const busFx = createBusFx(scene, trip, { weather: () => weather })
 // A swing hits a bandit if one is in front of you, else a loose prisoner (or air).
 const swing = () => where === 'workshop' && !cutscene.active && !hud.isOpen() && (hazards.swing(camera, heldId) || camps.swing(camera, heldId) || combat.swing(camera, heldId))
 // A left click with the cursor captured swings (the first click only captures it).
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (e.button === 0 && e.pointerType === 'mouse' && document.pointerLockElement === renderer.domElement) swing()
 }) // hunger is made just below
-// The depot tutorial's second half (tutorial.js): weld, fuel, the washed-out road.
+// The depot tutorial's second half (tutorial.js): weld, fuel.
 tutorial = createTutorial({ scene, workshop, trip, ride: rideBus, cart: repair.cart, sfx, hud, held: () => heldId, selectTool: (id) => hud.selectItem(id) })
 // Hunger drains on the road; fainting at the wheel gets you up (the bus brakes to a stop).
 const hunger = createHunger({
@@ -537,8 +610,6 @@ let modeShowsAvatar = true
 onModeChanged((mode) => {
   modeShowsAvatar = mode !== 'player'
 })
-// First person only (MODES): V only matters if a second mode is ever added back.
-onKey('KeyV', toggleMode)
 const skipTime = () => (where === 'workshop' ? gameClock.advance(CLOCK.skipHours) : lighting.toggleDayNight())
 onKey('KeyN', skipTime)
 onKey('KeyF', () => swing())
@@ -567,6 +638,24 @@ let fpsTimer = 0
 let timeScale = 1
 const routeDebug =
   import.meta.env.DEV && new URLSearchParams(location.search).get('debug') === 'route' ? createRouteDebug(renderer, { busZ: () => trip.busZ, chunks: () => route.stats(), origin: () => origin }) : null
+
+// Departing after a reload (a new chapter or road length): straight to the workshop once
+// the avatar is in (or after a few seconds without it).
+try {
+  if (sessionStorage.getItem(LOBBY_SETUP.autostartKey)) {
+    sessionStorage.removeItem(LOBBY_SETUP.autostartKey)
+    fade.style.opacity = '1'
+    const t0 = performance.now()
+    const go = () => {
+      if (!avatarReady && performance.now() - t0 < 5000) return setTimeout(go, 200)
+      enterWorkshop()
+      fade.style.opacity = '0'
+    }
+    go()
+  }
+} catch {
+  // No session storage.
+}
 
 renderer.setAnimationLoop(() => {
   const raw = clock.getDelta()
@@ -602,7 +691,7 @@ renderer.setAnimationLoop(() => {
     playerGroup.position.set(p.x, p.y, p.z)
     playerGroup.rotation.y = player.facing
   }
-  // First person hides the avatar; the intro cutscene films it.
+  // The avatar shows in the third-person lobby and the intro cutscene; first person hides it.
   playerGroup.visible = cutscene.active || (modeShowsAvatar && (!seated || trip.showAvatar))
   const speed = seated ? 0 : Math.hypot(player.velocity.x, player.velocity.z)
   animator?.update(dt, { grounded: seated || player.grounded, speed, verticalVelocity: seated ? 0 : player.velocity.y, turn: 0, seated, steer: trip.steer })
@@ -630,6 +719,7 @@ renderer.setAnimationLoop(() => {
   } else {
     workshop.update(elapsed)
     workshop.dust.visible = !seated // motes in the cab camera would fill the screen
+    busFx.update(dt, elapsed)
     updateParticles(elapsed)
   }
   const wantHeld = where === 'workshop' && (cutscene.active || repair.carrying || seated) ? null : heldId
@@ -695,7 +785,7 @@ renderer.setAnimationLoop(() => {
     hud.setFps(showFps, `${quality.fps.toFixed(0)} fps · ${quality.mode === 'Auto' ? 'Auto ' : ''}${c.name} ${Math.round(c.scale * 100)}%`)
   }
 
-  platform.update({ riding: where !== 'lobby', panelOpen: hud.isOpen() || !!menu?.isOpen || report.isOpen || !!roadMap?.open })
+  platform.update({ riding: where !== 'lobby', panelOpen: hud.isOpen() || !!lobbySetup?.isOpen || !!menu?.isOpen || report.isOpen || !!roadMap?.open })
   postfx.render()
   routeDebug?.update(raw)
 
@@ -752,21 +842,6 @@ if (import.meta.env.DEV) {
     },
     get tutorial() {
       return tutorial
-    },
-    // Dev: the bus fixed, cage welded, tank full, at the wheel with the order taken:
-    // the tutorial's road tasks (potholes, bridge, tree) still ahead.
-    toRoadTasks() {
-      setWorld('workshop')
-      trip.reset()
-      repair.reset()
-      repair.finish()
-      trip.show()
-      repair.hideParts()
-      tutorial.start()
-      tutorial.skipYard()
-      trip.board(true)
-      trip.accept()
-      route.prewarm(trip.focusZ)
     },
     // Dev: stand at station i's frame point (a along the road, c across; the lot is c < 0),
     // looking at (la, lc). Feet on the lot, y = the station's level (+ up).

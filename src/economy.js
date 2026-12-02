@@ -1,9 +1,9 @@
 // Save + catalog. Two earned currencies only: Cash ($) and Wins.
 // Nothing in the game is sold for premium currency; every price below is in
-// Cash or Wins. The state lives in localStorage (guests, offline play) and, for a
-// signed-in player, on the game server: net.js sends snapshot() and applies the
-// stored save with hydrate().
-import { ECONOMY, FUEL, HUNGER, LOBBY_PERKS, SHOP_ITEMS } from './config.js'
+// Cash or Wins. Progress is saved on the game server only (signed-in players): net.js
+// sends snapshot() and applies the stored save with hydrate(). No save is kept in the
+// browser, so guests and offline play lose it when the page is closed or reloaded.
+import { ECONOMY, FUEL, HANDOFF, HUNGER, LOBBY_PERKS, SHOP_ITEMS } from './config.js'
 
 // kind: weapon | class | vehicle | bundle | pass | pack
 export const CATALOG = {
@@ -47,42 +47,33 @@ const listeners = new Set()
 const reloadListeners = new Set()
 const state = load()
 
-// A new player's save. `owner` is the account the local copy was last synced with
+// A new player's save. `owner` is the account this tab's state was last synced with
 // ('' = none: guest progress, which a brand-new account takes over).
 function freshState() {
   return { cash: ECONOMY.startCash, wins: ECONOMY.startWins, escapes: 0, owned: [], equipped: { weapon: 'baton', class: 'rookie', vehicle: 'bus-yellow' }, claimed: [], tools: [], bag: { ...HUNGER.startFood, jerrycan: FUEL.startCans }, hunger: HUNGER.max, playtime: 0, cansGiven: true, owner: '' }
 }
 
+// A new player's state, or the one handed over by the game's own reload (taken once).
 function load() {
   const fresh = freshState()
+  if (!HANDOFF) return fresh
   try {
-    const raw = JSON.parse(localStorage.getItem(ECONOMY.storageKey) || 'null')
-    if (raw && typeof raw === 'object') {
-      const s = { ...fresh, ...raw, equipped: { ...fresh.equipped, ...raw.equipped } }
-      if (!s.bag || typeof s.bag !== 'object') s.bag = { ...HUNGER.startFood }
-      if (!Number.isFinite(s.hunger)) s.hunger = HUNGER.max
-      // Saves from before the fuel system get the starting jerry cans once.
-      if (!raw.cansGiven) {
-        s.bag.jerrycan = (s.bag.jerrycan ?? 0) + FUEL.startCans
-        s.cansGiven = true
-      }
-      return s
-    }
+    sessionStorage.removeItem(ECONOMY.handoffKey)
   } catch {
-    // Corrupt or blocked storage: start fresh.
+    // Blocked storage: nothing could have been read from it.
   }
-  return fresh
+  return { ...fresh, ...HANDOFF, equipped: { ...fresh.equipped, ...HANDOFF.equipped } }
 }
-// Writes the local copy without telling the listeners.
-export function persist() {
+// Called right before the game reloads the page itself: the next load starts from this state.
+export function keepForReload() {
   try {
-    localStorage.setItem(ECONOMY.storageKey, JSON.stringify(state))
+    sessionStorage.setItem(ECONOMY.handoffKey, JSON.stringify(state))
   } catch {
-    // This session only.
+    // Blocked storage: a signed-in player still gets the server's save back.
   }
 }
+// Tells the listeners the state changed (net.js sends it to the server on its own timer).
 function save() {
-  persist()
   for (const fn of listeners) fn(state)
 }
 
@@ -242,12 +233,11 @@ export function hydrate(doc, owner) {
   next.equipped = { ...freshState().equipped, ...doc.equipped }
   replace(next)
 }
-// A brand-new account (nothing stored yet) takes this browser's guest progress. If the local copy
+// A brand-new account (nothing stored yet) takes this tab's guest progress. If the state
 // belongs to another account, it starts from scratch instead.
 export function claimFor(owner) {
   if (state.owner && state.owner !== owner) return replace({ ...freshState(), owner })
   state.owner = owner
-  persist()
 }
 
 // Seconds played with the tab visible; written with the next save.

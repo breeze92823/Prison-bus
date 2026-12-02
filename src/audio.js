@@ -390,6 +390,28 @@ export const sfx = {
     tone(sfxBus, t, { freq: 90, to: 45, peak: 0.2 * k, decay: 0.2 })
     noise(sfxBus, t, { filter: 'bandpass', freq: 1400, q: 1.5, peak: 0.12 * k, decay: 0.15 })
   },
+  // A wheel punched up out of a pothole or over an edge: a deep thump and a rattle of the body.
+  thud(k = 1) {
+    const t = voice('thud', 0.12, 0.45)
+    if (t === null) return
+    tone(sfxBus, t, { freq: 70, to: 34, peak: 0.3 * k, attack: 0.004, decay: 0.26 })
+    noise(sfxBus, t, { filter: 'lowpass', freq: 500, q: 0.7, peak: 0.22 * k, decay: 0.16 })
+    for (let i = 0; i < 3; i++) noise(sfxBus, t + 0.04 + i * 0.055, { filter: 'bandpass', freq: 2300 + i * 500, q: 3, peak: 0.05 * k, decay: 0.05 })
+  },
+  // The gearbox changing up under load: a soft clunk and the turbo's breath.
+  shift(k = 1) {
+    const t = voice('shift', 0.3, 0.3)
+    if (t === null) return
+    tone(sfxBus, t, { freq: 120, to: 80, peak: 0.06 * k, decay: 0.08 })
+    noise(sfxBus, t, { filter: 'highpass', freq: 3200, sweepTo: 1800, peak: 0.035 * k, attack: 0.01, decay: 0.22 })
+  },
+  // Stopped: the air brakes let go with a hiss.
+  airBrake() {
+    const t = voice('airBrake', 2, 1)
+    if (t === null) return
+    noise(sfxBus, t, { filter: 'highpass', freq: 3800, sweepTo: 2200, peak: 0.13, attack: 0.01, decay: 0.75 })
+    noise(sfxBus, t, { filter: 'bandpass', freq: 6000, q: 0.8, peak: 0.06, attack: 0.01, decay: 0.35 })
+  },
   door() {
     const t = voice('door', 0.5, 0.6)
     if (t === null) return
@@ -411,9 +433,22 @@ let engineLp = null
 const engineOscs = [] // [oscillator, base frequency]
 let chugRate = null
 let drive = null // 0..1 while the player drives a bus (overrides the distance fade)
-// Driving: k = 0..1 engine load (speed + throttle); null hands the loop back to the idling buses.
-export function setEngineDrive(k) {
+let driveLoad = 0
+// Driving: k = 0..1 engine speed (idle .. redline), load = 0..1 throttle; null hands the
+// loop back to the idling buses.
+export function setEngineDrive(k, load = 0) {
   drive = k
+  driveLoad = k === null ? 0 : load
+}
+// Road noise while riding the bus: rumble 0..1 (tyres on the road), squeal 0..1 (sliding tyres).
+let roadGain = null
+let roadLp = null
+let squealGain = null
+let roadWant = 0
+let squealWant = 0
+export function setRoadNoise(rumble, squeal) {
+  roadWant = rumble
+  squealWant = squeal
 }
 let birdTimer = 0
 export function startAmbience() {
@@ -461,6 +496,40 @@ export function startAmbience() {
     }
     chugLfo.start()
     chug.connect(engineLp).connect(engineGain).connect(worldBus)
+
+    // Tyre roar: looping noise through a lowpass that opens with the speed.
+    const road = ctx.createBufferSource()
+    road.buffer = noiseBuf
+    road.loop = true
+    roadLp = ctx.createBiquadFilter()
+    roadLp.type = 'lowpass'
+    roadLp.frequency.value = 220
+    roadGain = ctx.createGain()
+    roadGain.gain.value = 0
+    road.connect(roadLp).connect(roadGain).connect(worldBus)
+    road.start()
+    // Tyre squeal: narrow bands of noise round 1.1 and 1.7 kHz, wobbling.
+    const sq = ctx.createBufferSource()
+    sq.buffer = noiseBuf
+    sq.loop = true
+    const sqGain = ctx.createGain()
+    sqGain.gain.value = 0
+    for (const [f, q] of [[1100, 18], [1720, 22]]) {
+      const bp = ctx.createBiquadFilter()
+      bp.type = 'bandpass'
+      bp.frequency.value = f
+      bp.Q.value = q
+      const wob = ctx.createOscillator()
+      const wobG = ctx.createGain()
+      wob.frequency.value = 6.5
+      wobG.gain.value = f * 0.04
+      wob.connect(wobG).connect(bp.frequency)
+      wob.start()
+      sq.connect(bp).connect(sqGain)
+    }
+    sqGain.connect(worldBus)
+    sq.start()
+    squealGain = sqGain
   }
   if (ctx) go()
   else startHooks.push(go)
@@ -480,16 +549,23 @@ export function updateAmbience(dt, nearestEngine) {
   const t = ctx.currentTime
   if (engineGain && drive !== null) {
     // The bus the player drives: louder, and the pitch and chug climb with the load.
-    engineGain.gain.setTargetAtTime(0.14 + drive * 0.1, t, 0.15)
-    engineLp.frequency.setTargetAtTime(260 + drive * 700, t, 0.15)
-    for (const [o, f] of engineOscs) o.frequency.setTargetAtTime(f * (1 + drive * 1.8), t, 0.15)
-    chugRate?.setTargetAtTime(11 + drive * 30, t, 0.15)
+    // The bus the player drives: the pitch and chug follow the rpm (dropping at each
+    // shift), the throttle makes it louder and brighter.
+    engineGain.gain.setTargetAtTime(0.13 + drive * 0.06 + driveLoad * 0.07, t, 0.12)
+    engineLp.frequency.setTargetAtTime(240 + drive * 520 + driveLoad * 380, t, 0.1)
+    for (const [o, f] of engineOscs) o.frequency.setTargetAtTime(f * (1 + drive * 1.9), t, 0.09)
+    chugRate?.setTargetAtTime(11 + drive * 32, t, 0.09)
   } else if (engineGain) {
     const k = Math.max(0, 1 - nearestEngine / AUDIO.engineRange)
     engineGain.gain.setTargetAtTime(k * k * 0.22, t, 0.25)
     engineLp.frequency.setTargetAtTime(180 + k * 220, t, 0.25)
     for (const [o, f] of engineOscs) o.frequency.setTargetAtTime(f, t, 0.3)
     chugRate?.setTargetAtTime(11, t, 0.3)
+  }
+  if (roadGain) {
+    roadGain.gain.setTargetAtTime(roadWant * roadWant * 0.16, t, 0.2)
+    roadLp.frequency.setTargetAtTime(160 + roadWant * 900, t, 0.2)
+    squealGain.gain.setTargetAtTime(squealWant * 0.16, t, squealWant > 0 ? 0.05 : 0.15)
   }
   birdTimer -= dt
   if (birdTimer <= 0) {
