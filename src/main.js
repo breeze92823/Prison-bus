@@ -1,7 +1,7 @@
 import { ACESFilmicToneMapping, Clock, Group, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from 'three'
 import { CAMERA, CLOCK, COARSE_POINTER, FOG, HEALTH, PHYSICS, REPAIR, RENDER, TRIP, WORKSHOP } from './config.js'
 import * as bloxity from './bloxity.js'
-import { initNet, net, onLeaderboard, sendPose, sendStatus, syncAvatar } from './net.js'
+import { initNet, net, onLeaderboard, saveNow, sendPose, sendStatus, syncAvatar } from './net.js'
 import { createPlatform } from './platform.js'
 import { createRemotePlayers } from './remotePlayers.js'
 import { inputState, install as installInput, isKeyDown, onKey } from './input.js'
@@ -38,8 +38,15 @@ import { createReport } from './hud/report.js'
 import { createPrisoners } from './level/prisoners.js'
 import { createCombat } from './level/combat.js'
 import { createHazards } from './level/hazards.js'
+import { createCamps } from './level/camps.js'
+import { hasUpgrade } from './level/upgrades.js'
+import { createWeather } from './level/weather.js'
+import { LAST_ROUTE, ROUTE, nextRoute, payOut, score } from './level/finale.js'
+import { run } from './level/runstats.js'
+import { createFinaleCard } from './hud/finale.js'
+import { busSkin } from './perks.js'
 import { BUS } from './lobby/bus.js'
-import { FUEL_STATIONS, HAZARD_LIST, SIDE_ROADS, STATION_LIST, centerX, stationLocal, stationRoute } from './level/routepath.js'
+import { CAMP_LIST, FUEL_STATIONS, HAZARD_LIST, SIDE_ROADS, STATION_LIST, centerX, stationLocal, stationRoute } from './level/routepath.js'
 import { createRouteDebug } from './level/routedebug.js'
 import { makeHeldItem } from './lobby/held.js'
 import { buildDefaultCharacter } from './avatar/character.js'
@@ -56,6 +63,8 @@ let menu = null
 let prisoners = null
 let combat = null
 let hazards = null
+let camps = null
+let weather = null
 let lobby = null
 let workshop = null
 let route = null
@@ -213,8 +222,18 @@ function blackout(fn, ms = 450) {
 }
 // The ride to prison: board, accept the order, drive, deliver.
 const rideBus = buildRideBus()
+// The results card at the prison: stars, payout, New Game+ (finale.js).
+const finaleCard = createFinaleCard({ sfx })
+// Bus upgrades show on the bus once bought (and when a save loads): upgrades.js.
+const showUpgrades = () => {
+  rideBus.setUpgrades(hasUpgrade)
+  rideBus.setSkin(busSkin()) // the bus skin equipped in the lobby shop
+}
+showUpgrades()
+onEconomy(showUpgrades)
 const trip = createTrip(workshop, rideBus, {
   sfx,
+  grip: () => weather?.grip() ?? 1, // weather.js: a slick road
   canAccept: () => tutorial?.canAccept(), // the depot tutorial: weld + fuel before the order
   onCheckpoint: (z) => prisoners?.payTo(z), // each prisoner's per-mile pay
   onDeliver: () => prisoners?.deliver(), // and their delivery bonuses
@@ -232,15 +251,30 @@ const trip = createTrip(workshop, rideBus, {
   onWarp(z) {
     route.prewarm(z)
   },
+  // At the prison gate: score the trip, pay it, show the results card; then home, or on
+  // to the next route (New Game+ rebuilds the highway: the page reloads).
   onArrive() {
-    blackout(() => {
-      platform.death.cancel() // arrived while the death card was up: settle it before the trip goes
-      trip.reset()
-      setWorld('lobby')
-      respawn()
-      syncYawToPlayer()
-      hud.toast('Back in the yard. Pick a bus for the next ride!')
-    }, 700)
+    platform.death.cancel() // arrived while the death card was up: settle it first
+    const result = score({ delivered: prisoners.roster.length, condition: trip.condition, hours: (gameClock.day - 1) * 24 + gameClock.hours })
+    payOut(result)
+    finaleCard.show(result, {
+      canNext: ROUTE < LAST_ROUTE,
+      onChoice(choice) {
+        if (choice === 'next' && nextRoute()) {
+          hud.toast(`Building Route ${ROUTE + 1}...`, 'good')
+          saveNow()
+          blackout(() => setTimeout(() => location.reload(), 600), 700)
+          return
+        }
+        blackout(() => {
+          trip.reset()
+          setWorld('lobby')
+          respawn()
+          syncYawToPlayer()
+          hud.toast('Back in the yard. Pick a bus for the next ride!')
+        }, 700)
+      },
+    })
   },
 })
 function setWorld(next) {
@@ -262,6 +296,7 @@ function setWorld(next) {
   prisoners?.reset() // a new trip starts with an empty bus
   combat?.reset()
   hazards?.reset()
+  camps?.reset()
   stations?.reset() // a nozzle in hand goes back on its pump
 }
 function enterWorkshop() {
@@ -438,6 +473,7 @@ combat = createCombat({
   sfx,
   prisoners,
   onDeath(attacker) {
+    run.knockouts++
     if (trip.pinned) trip.standUp() // nobody at the wheel: the bus brakes to a stop
     hud.setHealth(0)
     menu?.close()
@@ -449,7 +485,10 @@ combat = createCombat({
       ms: 1400,
       respawn(waived) {
         const paid = waived ? 0 : charge(HEALTH.deathBill)
-        if (attacker) prisoners.remove(attacker)
+        if (attacker) {
+          prisoners.remove(attacker)
+          run.lost++
+        }
         combat.calmAll()
         combat.revive()
         const st = prisoners.lastPolice
@@ -468,8 +507,12 @@ combat = createCombat({
 })
 // Road hazards: spike strips, flats, bandit roadblocks, thieves (hazards.js).
 hazards = createHazards({ trip, hud, sfx, menu, combat, prisoners })
+// Bandit camps and villages off the road: guards, loot, bounties (camps.js).
+camps = createCamps({ trip, hud, sfx, combat, hazards })
+// Weather on the road: rain, storms, fog, snow, dust (weather.js).
+weather = createWeather({ scene, lighting, hud, sfx, trip })
 // A swing hits a bandit if one is in front of you, else a loose prisoner (or air).
-const swing = () => where === 'workshop' && !cutscene.active && !hud.isOpen() && (hazards.swing(camera, heldId) || combat.swing(camera, heldId))
+const swing = () => where === 'workshop' && !cutscene.active && !hud.isOpen() && (hazards.swing(camera, heldId) || camps.swing(camera, heldId) || combat.swing(camera, heldId))
 // A left click with the cursor captured swings (the first click only captures it).
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (e.button === 0 && e.pointerType === 'mouse' && document.pointerLockElement === renderer.domElement) swing()
@@ -482,6 +525,7 @@ const hunger = createHunger({
   sfx,
   die: (request) => platform.death.open(request),
   onFaint() {
+    run.faints++
     if (trip.pinned) trip.standUp()
     menu?.close()
     roadMap?.close()
@@ -600,10 +644,11 @@ renderer.setAnimationLoop(() => {
     if (!cutscene.active) gameClock.update(dt)
     gameClock.sun(sunNow)
     lighting.setClock(gameClock.night, gameClock.dusk, sunNow.elevation, sunNow.azimuth)
-    hud.setClock(gameClock.text(), gameClock.night > 0.5)
+    hud.setClock(gameClock.text(), gameClock.night > 0.5, weather.icon)
     roadMap.update(dt, !cutscene.active)
     prisoners.update(dt)
   }
+  weather.update(dt, { active: where === 'workshop' && trip.onRoad && !cutscene.active, z: trip.focusZ, camera })
   lighting.update(dt, playerGroup.position)
   if (where === 'workshop') mountains.update(camera.position)
   updateAmbience(dt, where === 'lobby' ? lobby.pads.nearestBus(p) : Infinity)
@@ -628,6 +673,8 @@ renderer.setAnimationLoop(() => {
     if (!r) r = cp
     const hzp = cutscene.active ? null : hazards.update(dt, { pos: p, heldId, pressing, free: free && !trip.pinned, time: elapsed })
     if (!r) r = hzp
+    const cmp = cutscene.active ? null : camps.update(dt, { pos: p, heldId, pressing, free: free && !trip.pinned, time: elapsed })
+    if (!r) r = cmp
     if (!r && !cutscene.active && trip.state !== 'off' && trip.state !== 'order') r = trip.prompt(dt, p, player.facing, pressing, camera)
     // Fuel stations (pumps, shop, pedestal) and the fuel cap; runs every frame (hose, shop goods).
     const sp = cutscene.active ? null : stations.update(dt, { pos: p, camera, heldId, pressing, free: free && !trip.pinned })
@@ -686,7 +733,7 @@ if (import.meta.env.DEV) {
     route.prewarm(trip.focusZ)
   }
   window.__game = {
-    player, scene, renderer, camera, postfx, quality, economy, bodies: bodyCount, toggleMode, teleport, hud, lobby, workshop, cutscene, repair, trip, route, enterWorkshop, setWorld, devDrive, hunger, stations, stationList: STATION_LIST, fuelStations: FUEL_STATIONS, sideRoads: SIDE_ROADS, get roadMap() { return roadMap }, get prisoners() { return prisoners }, get combat() { return combat }, get hazards() { return hazards }, hazardList: HAZARD_LIST, origin, gameClock, net, remotes, platform,
+    player, scene, renderer, camera, postfx, quality, economy, bodies: bodyCount, toggleMode, teleport, hud, lobby, workshop, cutscene, repair, trip, route, enterWorkshop, setWorld, devDrive, hunger, stations, stationList: STATION_LIST, fuelStations: FUEL_STATIONS, sideRoads: SIDE_ROADS, get roadMap() { return roadMap }, get prisoners() { return prisoners }, get combat() { return combat }, get hazards() { return hazards }, hazardList: HAZARD_LIST, get camps() { return camps }, campList: CAMP_LIST, get weather() { return weather }, get finale() { return finaleCard }, run, origin, gameClock, net, remotes, platform,
     // Dev: the player's feet in station i's frame { a, c, y } (y above the lot).
     lotPos(i = 0) {
       const st = typeof i === 'object' ? i : STATION_LIST[i] // an index into every stop, or a stop

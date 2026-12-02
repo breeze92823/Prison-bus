@@ -15,6 +15,8 @@ import { clock } from '../clock.js'
 import { stationLocal, stationRoute } from './routepath.js'
 import { CAGE_WELD } from './ridebus.js'
 import { liveStops } from './stopprops.js'
+import { bounty } from './bounty.js'
+import { upgradeRows } from './upgrades.js'
 
 const O = WORKSHOP.origin
 const G = CONDITION.garage
@@ -85,6 +87,14 @@ export function createStops({ trip, hud, sfx, hunger, menu, tutorialActive, onPo
           rows: [{ icon: '📋', name: 'Criminal Reports', desc: n ? n + ' prisoner' + (n > 1 ? 's' : '') + ' waiting' : 'Nobody waiting here', price: 0, label: 'OPEN', disabled: !n, act: () => { menu.close(); onPolice?.(st) } }],
         },
         {
+          title: 'BANDIT BOUNTIES',
+          rows: [{ icon: '💰', name: 'Collect bounties', desc: bounty.camps ? bounty.camps + (bounty.camps > 1 ? ' camps' : ' camp') + ' cleared: $' + bounty.owed + ' owed' : 'Clear a bandit camp or village first', price: 0, label: bounty.owed ? 'COLLECT' : 'NONE', disabled: !bounty.owed, act: () => { const cash = bounty.collect(); sfx.buy(); hud.toast('Bounty paid: $' + cash + '. Thanks for cleaning up the road.', 'good') } }],
+        },
+        {
+          title: 'BUS UPGRADES (KEPT FOR GOOD)',
+          rows: upgradeRows('police', { sfx, hud }),
+        },
+        {
           title: 'FIRST AID',
           rows: ['bandage', 'medkit'].map((id) => ({
             icon: id === 'bandage' ? '🩹' : '🧰',
@@ -99,7 +109,7 @@ export function createStops({ trip, hud, sfx, hunger, menu, tutorialActive, onPo
           })),
         },
       ],
-      footer: 'Cash only. Restraints are chosen on each Criminal Report.',
+      footer: 'Cash only. Restraints are chosen on each Criminal Report. More bus upgrades at the mechanic.',
     }
   }
 
@@ -192,7 +202,7 @@ export function createStops({ trip, hud, sfx, hunger, menu, tutorialActive, onPo
     return {
       title: 'MECHANIC',
       icon: '🔧',
-      sections: [{ title: 'REPAIRS', rows }],
+      sections: [{ title: 'REPAIRS', rows }, { title: 'BUS UPGRADES (KEPT FOR GOOD)', rows: upgradeRows('garage', { sfx, hud }) }],
       footer: 'Cash only. Tip: your Welder fixes the cage for free; with a spare and the Wrench you can change a flat yourself.',
     }
   }

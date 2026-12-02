@@ -1,4 +1,4 @@
-import { AREAS, TRIP } from '../config.js'
+import { AREAS, FINALE, NG_LEVEL, TRIP } from '../config.js'
 
 // Areas along the road as pure math (no Three): which area a route z is in and
 // how it blends into the next one (AREAS in config). Everything that differs per
@@ -34,6 +34,8 @@ const LIST = AREAS.list.map((a) => {
     mesa: a.peaks.mesa,
     peakRGB: linear(a.peaks.color),
     plantCdf: w.map((x) => (acc += x / sum)),
+    // New Game+: every route after the first is more dangerous.
+    danger: a.danger * (1 + FINALE.ng.danger * NG_LEVEL),
   }
 })
 export const AREA_COUNT = LIST.length
@@ -93,4 +95,11 @@ export function areaPlant(z, r1, r2) {
 export function areaLabel(z) {
   const m = areaMix(z)
   return LIST[m.t < 0.5 ? m.a : m.b].label
+}
+
+// The area entry (config AREAS, with z0) a driver would say they are in: weather.js
+// reads its `weather` weights, the HUD its label.
+export function areaAt(z) {
+  const m = areaMix(z)
+  return LIST[m.t < 0.5 ? m.a : m.b]
 }

@@ -221,6 +221,32 @@ export const AUDIO = {
 // --- Economy (economy.js) --------------------------------------------------------
 // Two earned currencies only: Cash ($, from matches) and Wins. Nothing is sold for
 // premium currency anywhere in the game.
+// --- Lobby shop perks (perks.js; economy.js CATALOG has the prices) ---
+// Priced against a road run (a good Route 1 run nets ~$5-7.5k and ~7 Wins; see CLAUDE.md
+// "Economy balance"). Weapons: CATALOG `power` (melee damage x). Classes: Scout sprints x
+// scoutSprint, Heavy moves x heavySpeed and takes x heavyDamage, Medic heals x medicHeal,
+// Engineer: the engine repairs engineerFix points a minute on the road. Bus skins repaint
+// the ride bus (skins: variant from lobby/bus.js BUS_VARIANTS; the Spiked Warden is armoured
+// and counts as Armor Plating). The Season Pass: prison payouts x (1 + passPay), + passWins.
+// The Supply Crate: `crate.items` random picks from `crate.from`.
+export const LOBBY_PERKS = {
+  scoutSprint: 1.15,
+  heavySpeed: 0.92,
+  heavyDamage: 0.75,
+  medicHeal: 1.5,
+  engineerFix: 0.6,
+  passPay: 0.2,
+  passWins: 2,
+  crate: { items: 6, from: ['sandwich', 'chocolate', 'chips', 'soda', 'water', 'bandage', 'medkit', 'jerrycan'] },
+  skins: {
+    'bus-yellow': { variant: 'wreck' }, // the bus you fixed in the depot
+    'bus-blue': { variant: 'blue' },
+    'bus-red': { variant: 'red' },
+    'bus-rust': { variant: 'rust' },
+    'bus-gold': { variant: 'gold' },
+    'bus-armored': { variant: 'red', armored: true },
+  },
+}
 export const ECONOMY = {
   storageKey: 'prisonbus.save.v1',
   startCash: 2500,
@@ -286,10 +312,10 @@ export const STATIONS = {
   search: 900,
   flatten: 360,
   lot: { len: 110, depth: 58, blend: 28 }, // m along the road, m back from the shoulder, m eased into the land
-  price: [4.5, 7.5], // $ per gallon at the first and last station
+  price: [5.5, 9.5], // $ per gallon at the first and last station
   pumpRate: 1.5, // gallons per second while E is held
   hose: 8, // m the nozzle reaches from its pump
-  unlimited: 600, // $ for unlimited fuel for the rest of this trip
+  unlimited: 500, // $ for unlimited fuel for the rest of this trip
   brand: 'LAST STOP FUEL',
 }
 
@@ -332,6 +358,10 @@ export const STOPS = {
   police: { at: [0.025, 0.2, 0.38, 0.6, 0.72], side: -1, lot: { len: 104, depth: 58, blend: 28 } },
   diner: { at: [0.06, 0.22, 0.4, 0.57, 0.75, 0.92], side: 1, lot: { len: 90, depth: 46, blend: 26 } },
   garage: { at: [0.17, 0.53, 0.8], side: 1, lot: { len: 100, depth: 52, blend: 28 } },
+  // Bandit camps (a fenced clearing: tarp shed, tents, a fire) and bandit villages (run-down
+  // houses on a lane) off the road, GAME_DESIGN.md section 7 / step 9 (CAMPS has the rules).
+  camp: { at: [0.09, 0.26, 0.44, 0.63, 0.87], side: 1, lot: { len: 84, depth: 58, blend: 26 } },
+  village: { at: [0.14, 0.34, 0.51, 0.69, 0.96], side: -1, lot: { len: 140, depth: 60, blend: 30 } },
 }
 // --- Prisoners (level/prisoners.js; GAME_DESIGN.md sections 4 and 5) ---
 // At each police station `waiting` prisoners have a Criminal Report each; ACCEPT seats
@@ -343,8 +373,8 @@ export const STOPS = {
 export const PRISONERS = {
   capacity: 6,
   waiting: [2, 4], // reports per station (min, max)
-  perMile: [1.5, 2.4],
-  delivery: [120, 170],
+  perMile: [2.5, 2.5],
+  delivery: [200, 150],
   redHerring: 0.25, // share of calm prisoners whose record looks scary (one old violent crime)
   hiddenThreat: 0.3, // share of dangerous ones whose record looks clean but for one buried note
   year: 2026, // "now" on the reports
@@ -419,14 +449,75 @@ export const ATTACKS = {
 // with you more than `thief.away` m off may be robbed (fuel siphoned or a tyre taken), a
 // roll every `thief.every` s at `thief.chance` (doubled at night). A Snitch aboard warns of
 // hazards `snitchWarn` m ahead.
+// --- Bus upgrades (level/upgrades.js; GAME_DESIGN.md section 9 / step 10) ---
+// Bought once with Cash at a mechanic garage or a police station desk and kept for good
+// (saved in the economy's `owned` list as 'up-<key>'). `at`: which desks sell it. Effects:
+// tank (FUEL.capacity x `k`), ram (the roadblock Ram row: the trunk knocked aside for
+// `engine` points), winch (a beaten roadblock's trunk winched off in one hold of `hold` s,
+// no Axe), armor (knocks do `k` of the damage), runflat (spikes leave a tyre at `tyre`, no
+// flat), spotlights (headlights x `k` brighter, `reach` x further), cb (warns of hazards
+// `warn` m ahead, like a Snitch), roof (+`spares` spare tyres a trip), cage (cage damage x
+// `k`), cells (+`seats` prisoners).
+export const UPGRADES = {
+  list: {
+    tank: { name: 'Bigger Fuel Tank', icon: '⛽', desc: '50% more fuel (45 gal)', price: 900, at: ['garage'], k: 1.5 },
+    ram: { name: 'Ram Bar', icon: '🛡', desc: 'Ram through bandit roadblocks', price: 1400, at: ['garage'], engine: 18 },
+    winch: { name: 'Winch', icon: '🪝', desc: 'Winch a trunk off the road, no Axe', price: 750, at: ['garage'], hold: 2.2 },
+    armor: { name: 'Armor Plating', icon: '🔩', desc: 'Crashes do half the damage', price: 1600, at: ['garage'], k: 0.5 },
+    runflat: { name: 'Run-Flat Tyres', icon: '🛞', desc: 'Spikes cannot flatten them', price: 1200, at: ['garage'], tyre: 35 },
+    spotlights: { name: 'Spotlights', icon: '🔦', desc: 'Brighter, longer beams at night', price: 550, at: ['garage'], k: 1.8, reach: 1.6 },
+    roof: { name: 'Roof Rack', icon: '🧳', desc: '+2 spare tyres every trip', price: 650, at: ['garage'], spares: 2 },
+    cb: { name: 'CB Radio', icon: '📻', desc: 'Warns of roadblocks and spikes ahead', price: 700, at: ['police', 'garage'], warn: 450 },
+    cage: { name: 'Reinforced Cage', icon: '⛓', desc: 'The cage takes 40% of the damage', price: 1300, at: ['police', 'garage'], k: 0.4 },
+    cells: { name: 'Extra Cells', icon: '🚪', desc: 'Carry 4 more prisoners (10)', price: 3800, at: ['police'], seats: 4 },
+  },
+}
+// --- Bandit camps and villages (level/camps.js, level/campprops.js; GAME_DESIGN.md step 9) ---
+// Placed like the other stops (STOPS.camp / STOPS.village). Bandits stand guard at their
+// posts; come within `guard` m (or hit one) and the whole camp comes for you, chasing you
+// up to `leash` m from the camp before they go back and patch up. Knock them all down to
+// clear it: a `bounty` (rising along the route) to collect at any police station desk, and
+// every roadblock and spike strip in its `territory` (m of road either side) is gone for
+// the rest of the trip. Left standing, a camp's roadblocks ask `spread` more toll per
+// in-game day of the trip. Crates, barrels, wardrobes... hold E (`searchHold` s) to search
+// each once: `loot` rolls by weight.
+export const CAMPS = {
+  bandits: { camp: [3, 4], village: [4, 6] },
+  guard: 20,
+  leash: 70,
+  heal: 12, // hp / s back at their posts
+  bounty: { camp: [250, 450], village: [450, 800] },
+  territory: 2600,
+  spread: 0.25,
+  spreadMax: 1, // at most +100%
+  searchHold: 1.4,
+  loot: [
+    { kind: 'cash', w: 40, min: 25, max: 110 },
+    { kind: 'item', w: 16, id: 'jerrycan' },
+    { kind: 'spare', w: 10 },
+    { kind: 'parts', w: 10, engine: 20, scrap: 30 }, // engine points back ($scrap as Cash if the engine is fine)
+    { kind: 'item', w: 12, id: 'bandage' },
+    { kind: 'item', w: 4, id: 'medkit' },
+    { kind: 'item', w: 18, id: 'chips' },
+    { kind: 'item', w: 18, id: 'water' },
+    { kind: 'item', w: 10, id: 'chocolate' },
+    { kind: 'nothing', w: 14 },
+  ],
+}
 export const HAZARDS = {
   start: 7000,
+  // The area's `danger` (AREAS) scales these: hazards come danger x as often, tolls x danger,
+  // +1 bandit from danger 1.4, bandits' hp and hits x danger.
   roadblockEvery: 9000,
+  // Rockslides (areas with `rocks`): boulders across one lane every `rocksEvery` m; the bus
+  // cannot drive through them (steer round on the other lane).
+  rocksEvery: 2400,
+  rockLane: [0.6, 6.4], // |u| span of the blocked lane
   spikesEvery: 6500,
   jitter: 2200,
   clear: 450, // m from stops, side road junctions and gantries
   bandits: [2, 3],
-  toll: [120, 380],
+  toll: [60, 160],
   fullWidth: 0.3,
   beforeBlock: 0.5,
   beforeGap: [80, 130],
@@ -785,8 +876,8 @@ export const TRIP = {
   shoulder: 2, // m of gravel each side
   rail: 10.5, // m from the centre line to the guard rails
   checkpointEvery: 5000, // m between checkpoint gantries (each pays `checkpointCash`)
-  checkpointCash: 25,
-  reward: { cash: 9000, wins: 10 }, // on delivering the bus (Cash/Wins only)
+  checkpointCash: 8, // per prisoner aboard
+
   // Getting off anywhere: on the road the door opens by itself once the bus has stood
   // still (under `stopBelow` m/s) for `openAfter` s, and shuts as it moves off.
   door: { stopBelow: 0.4, openAfter: 0.8 },
@@ -912,26 +1003,63 @@ const FARMLAND = {
   plants: { pine: 0.35, round: 0.55, dead: 0.02, bush: 0.1, rock: 0.05 }, rock: '#908c86', bush: '#5d8c3a', fences: 1.3,
   haze: { color: '#a9e2ff', k: 0 }, peaks: { h: 150, mesa: 0, color: '#93acbb' },
 }
+// Each area also sets `danger` (road hazards: tolls, bandits, how often; GAME_DESIGN.md step 11),
+// `rocks` (0..1: rockslides happen here) and `weather` (weights for weather.js).
+// --- Weather on the road (level/weather.js; GAME_DESIGN.md step 11) ---
+// Every `change` s (real time, rolled) the weather is drawn again from the area's weights
+// (AREAS weather) and fades over `fade` s. A kind: `overcast` (sky and light toward `color`),
+// `fog` (FOG distances x), `grip` (the bus's top speed x: a slick road), `rain` / `snow` /
+// `dust` (particles round the camera, x WEATHER.drops / flakes), `lightning` ([min, max] s
+// between flashes). Fog and storms hide roadblocks and spikes until you are close.
+export const WEATHER = {
+  change: [150, 360],
+  fade: 20,
+  drops: 900,
+  flakes: 700,
+  box: 34, // m round the camera the particles fill
+  kinds: {
+    clear: { icon: '', label: 'Clear', overcast: 0, fog: 1, grip: 1, color: '#ffffff', say: 'The sky clears up.' },
+    rain: { icon: '🌧', label: 'Rain', overcast: 0.55, fog: 0.62, grip: 0.88, rain: 1, color: '#8d99a6', say: 'Rain is coming in. The road is slick: spikes are hard to see.' },
+    storm: { icon: '⛈', label: 'Thunderstorm', overcast: 0.85, fog: 0.45, grip: 0.8, rain: 1.6, lightning: [5, 13], color: '#5f6873', say: 'A thunderstorm! Slow down: the road is slick and the view is short.' },
+    fog: { icon: '🌫', label: 'Fog', overcast: 0.45, fog: 0.24, grip: 0.97, color: '#c9cfd4', say: 'Thick fog rolls in. Roadblocks will appear out of nowhere.' },
+    snow: { icon: '❄', label: 'Snow', overcast: 0.5, fog: 0.42, grip: 0.72, snow: 1, color: '#dde4ea', say: 'Snow is falling. Icy road: keep it slow.' },
+    dust: { icon: '🌪', label: 'Dust storm', overcast: 0.5, fog: 0.3, grip: 0.92, dust: 1, color: '#c8a473', say: 'A dust storm blows across the desert.' },
+  },
+}
 export const AREAS = {
   blend: 1500,
   list: [
-    { name: 'farmland', label: 'Farmland', at: 0, ...FARMLAND },
+    { name: 'farmland', label: 'Farmland', at: 0, ...FARMLAND, danger: 1, rocks: 0, weather: { clear: 0.62, rain: 0.28, fog: 0.1 } },
     {
       name: 'forest', label: 'Pine Forest', at: 16, ground: '#4c9140', steep: '#7a6750', relief: 1.4, ridge: 1.3, density: 1, spread: 0.7,
       plants: { pine: 0.82, round: 0.12, dead: 0.04, bush: 0.06, rock: 0.06 }, rock: '#85827c', bush: '#3f7a35', fences: 0.2,
       haze: { color: '#bfdcdc', k: 0.35 }, peaks: { h: 250, mesa: 0, color: '#7f9aa8' },
+      danger: 1.15, rocks: 0, weather: { clear: 0.45, rain: 0.35, fog: 0.2 },
     },
     {
-      name: 'desert', label: 'Desert', at: 40, ground: '#e6cb93', steep: '#c48d63', relief: 0.55, ridge: 0.75, density: 0.42, spread: 1.5,
+      name: 'mountains', label: 'Mountains', at: 33, ground: '#7f9466', steep: '#8a847c', relief: 2.2, ridge: 1.9, density: 0.55, spread: 0.9,
+      plants: { pine: 0.55, rock: 0.35, dead: 0.08, bush: 0.06 }, rock: '#8d8a86', bush: '#5f7a4a', fences: 0.1,
+      haze: { color: '#c9d6e3', k: 0.35 }, peaks: { h: 430, mesa: 0, color: '#8f9fb0' },
+      danger: 1.3, rocks: 1, weather: { clear: 0.4, fog: 0.25, rain: 0.2, storm: 0.15 },
+    },
+    {
+      name: 'desert', label: 'Desert', at: 50, ground: '#e6cb93', steep: '#c48d63', relief: 0.55, ridge: 0.75, density: 0.42, spread: 1.5,
       plants: { cactus: 0.34, bush: 0.36, rock: 0.24, dead: 0.06 }, rock: '#ba8e6b', bush: '#8c8448', fences: 0.12,
       haze: { color: '#f2dfba', k: 0.55 }, peaks: { h: 220, mesa: 0.85, color: '#cfa88c' },
+      danger: 1.45, rocks: 0, weather: { clear: 0.68, dust: 0.32 },
     },
     {
-      name: 'scrub', label: 'Dry Hills', at: 72, ground: '#aab25f', steep: '#a8865e', relief: 0.95, ridge: 0.9, density: 0.4, spread: 1.15,
+      name: 'scrub', label: 'Dry Hills', at: 70, ground: '#aab25f', steep: '#a8865e', relief: 0.95, ridge: 0.9, density: 0.4, spread: 1.15,
       plants: { round: 0.32, pine: 0.1, bush: 0.36, rock: 0.16, dead: 0.06 }, rock: '#a09584', bush: '#77803f', fences: 0.8,
       haze: { color: '#dbe6d2', k: 0.25 }, peaks: { h: 175, mesa: 0.3, color: '#a5aeac' },
+      danger: 1.55, rocks: 0, weather: { clear: 0.5, rain: 0.28, storm: 0.22 },
     },
-    { name: 'farmland', label: 'Farmland', at: 89, ...FARMLAND },
+    {
+      name: 'frozen', label: 'Frozen Pass', at: 82, ground: '#e8eef3', steep: '#b4bec8', relief: 1.9, ridge: 1.7, density: 0.5, spread: 1,
+      plants: { pine: 0.62, dead: 0.18, rock: 0.2 }, rock: '#9aa3ad', bush: '#7d8f86', fences: 0.05,
+      haze: { color: '#e6eef5', k: 0.5 }, peaks: { h: 400, mesa: 0, color: '#dfe8f0' },
+      danger: 1.7, rocks: 0.7, weather: { snow: 0.55, fog: 0.25, clear: 0.2 },
+    },
   ],
 }
 
@@ -947,3 +1075,36 @@ export const STREAM = {
   treesPerChunk: 80, // plants per chunk at full area density (AREAS density uses a share of them)
   drawPad: 60, // m past FOG.far (camera behind / beside the bus): roadside props farther than FOG.far + drawPad from the focus are fully fogged, so they are not drawn
 }
+
+// --- The end of the road (GAME_DESIGN.md step 12; level/finale.js, hud/finale.js) ---
+// At the prison: a payout of `base` + `perPrisoner` for each prisoner delivered + `perStar`
+// for each star (all x (1 + ng.pay x the New Game+ level)), and `wins[stars - 1]` Wins.
+// Stars (1..5): 1 for arriving, +1 for `stars.prisoners`+ delivered, +1 with no knockouts or
+// faints, +1 with the engine and cage averaging `stars.condition`%+, +1 inside
+// `stars.fastHours` game hours. New Game+ (Route 2, 3...): another highway (STREAM.seed +
+// ng.seed per level), area danger x (1 + ng.danger per level), pay up ng.pay per level;
+// upgrades, cash and items carry over. The level is the save's `claimed` 'route-N' (N = 2..).
+export const FINALE = {
+  base: 600,
+  perPrisoner: 450,
+  perStar: 300,
+  wins: [2, 3, 5, 7, 10],
+  stars: { prisoners: 4, condition: 60, fastHours: 64 },
+  ng: { danger: 0.2, pay: 0.25, seed: 101, max: 9 },
+}
+// The New Game+ level (0 = Route 1), read straight from the local save before the route is
+// built (routepath.js and areas.js use it at load): changing route reloads the page.
+export const NG_LEVEL = (() => {
+  try {
+    const s = JSON.parse(globalThis.localStorage?.getItem(ECONOMY.storageKey) || 'null')
+    let n = 0
+    for (const id of s?.claimed ?? []) {
+      const m = /^route-(\d+)$/.exec(id)
+      if (m) n = Math.max(n, Number(m[1]) - 1)
+    }
+    return Math.min(n, FINALE.ng.max)
+  } catch {
+    return 0
+  }
+})()
+STREAM.seed += NG_LEVEL * FINALE.ng.seed

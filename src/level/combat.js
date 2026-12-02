@@ -21,6 +21,8 @@
 import { Group, Vector3 } from 'three'
 import { ATTACKS, CONDITION, HEALTH, RESTRAINTS } from '../config.js'
 import { itemCount, useItem } from '../economy.js'
+import { hasUpgrade, upgrade } from './upgrades.js'
+import { damageTaken, engineerFix, healScale, weaponPower } from '../perks.js'
 import { clock } from '../clock.js'
 import { box, mat } from '../lobby/kit.js'
 import { DECK, CAGE_WELD } from './ridebus.js'
@@ -95,7 +97,7 @@ export function createCombat({ trip, hud, sfx, prisoners, onDeath }) {
   let god = false // dev: __game.combat.god = true takes no damage
   function hurt(dmg) {
     if (god) return
-    health = Math.max(0, health - dmg)
+    health = Math.max(0, health - dmg * damageTaken()) // Heavy class: less
     sfx.hurt()
     flash.classList.remove('on')
     void flash.offsetWidth
@@ -223,7 +225,7 @@ export function createCombat({ trip, hud, sfx, prisoners, onDeath }) {
     }
     const f = best.fight
     const armed = heldId && !['water', 'soda', 'chips', 'chocolate', 'sandwich', 'bandage', 'medkit', 'jerrycan'].includes(heldId)
-    f.hp -= armed ? A.player.weapon : A.player.fists
+    f.hp -= armed ? A.player.weapon * weaponPower(heldId) : A.player.fists
     f.hitT = Math.max(f.hitT, 0.5) // staggered
     // Knocked back a little, away from you.
     trip.localOf(you, v)
@@ -310,6 +312,8 @@ export function createCombat({ trip, hud, sfx, prisoners, onDeath }) {
       }
       stopped = Math.abs(trip.speed) < 0.4 ? stopped + dt : 0
 
+      // Engineer class: the engine puts itself right a little on the road.
+      if (engineerFix() && trip.state === 'trip') trip.condition.engine = Math.min(100, trip.condition.engine + (engineerFix() / 60) * dt)
       let prompt = null
       for (const x of prisoners.roster) {
         // A Mechanic aboard slowly puts the engine right.
@@ -384,7 +388,7 @@ export function createCombat({ trip, hud, sfx, prisoners, onDeath }) {
           const d = walkTo(f, CAGE_STAND.x, CAGE_STAND.z, dt)
           if (d < 0.6 && f.hitT <= 0) {
             f.hitT = A.hitEvery
-            trip.setCage(trip.condition.cage - A.cageHit)
+            trip.setCage(trip.condition.cage - A.cageHit * (hasUpgrade('cage') ? upgrade('cage').k : 1))
             sfx.clank()
             cue('*BANG* he is hammering on the cage!')
           }
@@ -401,7 +405,7 @@ export function createCombat({ trip, hud, sfx, prisoners, onDeath }) {
       if (prompt) return prompt
 
       // First aid: hold E with a bandage / med kit selected.
-      const heal = HEALTH.heal[heldId]
+      const heal = HEALTH.heal[heldId] * healScale() // Medic class: more
       if (heal && free && itemCount(heldId) > 0) {
         const name = heldId === 'bandage' ? 'Bandage' : 'Med Kit'
         if (health >= HEALTH.max - 0.5) {

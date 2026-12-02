@@ -3,50 +3,54 @@
 // (distance, speed, uphill grade, load, plus idling); station.js fills it from a
 // pump, a poured jerry can, or the "Unlimited Fuel" pedestal (this trip only).
 import { FUEL, TRIP } from '../config.js'
+import { hasUpgrade, upgrade } from './upgrades.js'
+
+// The tank's size: FUEL.capacity, more with the Bigger Fuel Tank upgrade.
+export const tankSize = () => FUEL.capacity * (hasUpgrade('tank') ? upgrade('tank').k : 1)
 
 const METRES_PER_MILE = 1609.34
 
 export function createFuel() {
-  let gallons = FUEL.capacity * FUEL.start
+  let gallons = tankSize() * FUEL.start
   let unlimited = false
   return {
     get gallons() {
       return gallons
     },
     get frac() {
-      return unlimited ? 1 : gallons / FUEL.capacity
+      return unlimited ? 1 : gallons / tankSize()
     },
     get empty() {
       return !unlimited && gallons <= 0
     },
     get reserve() {
-      return !unlimited && gallons / FUEL.capacity < FUEL.reserve
+      return !unlimited && gallons / tankSize() < FUEL.reserve
     },
     get unlimited() {
       return unlimited
     },
     // Gallons that would still fit.
     get space() {
-      return unlimited ? 0 : FUEL.capacity - gallons
+      return unlimited ? 0 : tankSize() - gallons
     },
     reset() {
-      gallons = FUEL.capacity * FUEL.start
+      gallons = tankSize() * FUEL.start
       unlimited = false
     },
     // Adds up to g gallons; returns how much went in.
     add(g) {
-      const put = Math.max(0, Math.min(g, FUEL.capacity - gallons))
+      const put = Math.max(0, Math.min(g, tankSize() - gallons))
       gallons += put
       return put
     },
     // Sets the tank (the depot tutorial starts it empty).
     set(g) {
-      gallons = Math.max(0, Math.min(FUEL.capacity, g))
+      gallons = Math.max(0, Math.min(tankSize(), g))
       unlimited = false
     },
     setUnlimited() {
       unlimited = true
-      gallons = FUEL.capacity
+      gallons = tankSize()
     },
     // metres driven this step at speed v (m/s) on `grade` (rise over run along the
     // bus), plus dt s of idling. Returns true if the tank just ran dry.

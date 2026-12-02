@@ -213,3 +213,36 @@ export function roadblock(f) {
 function block3(g, m, p, w, hh, d) {
   box(g, w, hh, d, m, p.x, p.y + hh / 2, p.z)
 }
+
+// --- Rockslide: boulders and rubble across one lane (routepath.js rockAt keeps the bus out) ---
+export function rocks(f) {
+  const h = f.data
+  const g = new Group()
+  const stone = [mat('#8a8580', { roughness: 0.95 }), mat('#76716b', { roughness: 0.95 }), mat('#9c978f', { roughness: 0.95 })]
+  let seed = h.index * 9301 + 49297
+  const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280)
+  const hd = roadHeading(h.z)
+  for (let k = 0; k < 9; k++) {
+    const u = h.u0 + 0.6 + rnd() * (h.u1 - h.u0 - 1.2)
+    const dz = (rnd() - 0.5) * 4.4
+    const s = k < 4 ? 1.4 + rnd() * 1.1 : 0.5 + rnd() * 0.6
+    const p = across(h, u, dz)
+    box(g, s * (1 + rnd() * 0.4), s * (0.7 + rnd() * 0.4), s * (1 + rnd() * 0.4), stone[k % 3], p.x, p.y + s * 0.3, p.z, { rx: rnd() * 0.6, ry: hd + rnd() * 3, rz: rnd() * 0.5 })
+  }
+  // Gravel spilled toward the shoulder.
+  for (let k = 0; k < 14; k++) {
+    const u = h.u0 + rnd() * (h.u1 - h.u0) * 1.15 + (h.lane > 0 ? 0 : -0.8)
+    const p = across(h, u, (rnd() - 0.5) * 7)
+    box(g, 0.25 + rnd() * 0.3, 0.18, 0.25 + rnd() * 0.3, stone[k % 3], p.x, p.y + 0.09, p.z, { ry: rnd() * 3 })
+  }
+  const baked = bake(g, false)
+  const object = new Group()
+  object.add(baked)
+  return {
+    object,
+    depth: 6,
+    dispose() {
+      baked.traverse((o) => o.isMesh && o.geometry.dispose())
+    },
+  }
+}
