@@ -194,6 +194,7 @@ export function createLighting(scene, renderer, preset) {
       lamp.bulb.emissiveIntensity = 0.3 + (lampLevel / N.lampIntensity) * 3
     }
     applyHaze()
+    applyWeather()
   }
 
   // Area haze (the road's areas, level/areas.js): tints the horizon and fog toward
@@ -207,6 +208,31 @@ export function createLighting(scene, renderer, preset) {
     if (k <= 0) return
     skyMaterial.uniforms.bottom.value.lerp(haze, k)
     scene.fog.color.lerp(haze, k)
+  }
+
+  // Weather (level/weather.js): an overcast sky and light toward weatherColor (darker by
+  // night), the fog pulled in (FOG x weatherFog), lightning flashes.
+  const weatherColor = new Color()
+  const wc = new Color()
+  let weatherK = 0
+  let weatherFog = 1
+  let flash = 0
+  let weatherBaked = 0
+  function applyWeather() {
+    scene.fog.near = FOG.near * weatherFog
+    scene.fog.far = FOG.far * weatherFog
+    if (weatherK > 0) {
+      wc.copy(weatherColor).multiplyScalar(1 - 0.85 * night)
+      skyMaterial.uniforms.top.value.lerp(wc, weatherK * 0.85)
+      skyMaterial.uniforms.bottom.value.lerp(wc, weatherK)
+      scene.fog.color.lerp(wc, weatherK)
+      sun.intensity *= 1 - 0.75 * weatherK
+      scene.environmentIntensity *= 1 - 0.3 * weatherK
+    }
+    if (flash > 0) {
+      renderer.toneMappingExposure *= 1 + flash * 2.2
+      hemi.intensity += flash * 2.5
+    }
   }
 
   apply()
@@ -234,6 +260,20 @@ export function createLighting(scene, renderer, preset) {
       if (Math.abs(k - hazeBaked) > 0.12 || (k === 0 && hazeBaked !== 0)) {
         bakeEnvironment(night)
         hazeBaked = k
+      }
+    },
+    // Weather: color (hex, or null for none), overcast 0..1, fog (FOG distances x), flash 0..1 (lightning).
+    setWeather(color, overcast, fog = 1, lightning = 0) {
+      if (!color) overcast = 0
+      if (Math.abs(overcast - weatherK) < 0.003 && Math.abs(fog - weatherFog) < 0.003 && Math.abs(lightning - flash) < 0.01) return
+      if (color) weatherColor.set(color)
+      weatherK = overcast
+      weatherFog = fog
+      flash = lightning
+      apply()
+      if (Math.abs(weatherK - weatherBaked) > 0.15) {
+        bakeEnvironment(night)
+        weatherBaked = weatherK
       }
     },
     // Clock mode (clock.js): n = night 0..1, k = dusk glow 0..1, the sun's elevation / azimuth (deg).

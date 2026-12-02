@@ -3,6 +3,7 @@ import { addYaw, getYaw, syncYawToPlayer } from './camera.js'
 import { isFirstPerson } from './modes.js'
 import { RAPIER, alpha, onTick, world } from './physics.js'
 import { PHYSICS, PLAYER_DIMS, SPAWN, SPAWN_FACING } from './config.js'
+import { speedScale } from './perks.js'
 
 // The local player singleton, mutated in place. A kinematic Rapier capsule
 // driven by Rapier's KinematicCharacterController: it slides along walls,
@@ -165,7 +166,7 @@ function step(dt) {
   const scale = len > 1 ? 1 / len : 1
   let wishX = (fwdX * mv.z + rightX * mv.x) * scale
   let wishZ = (fwdZ * mv.z + rightZ * mv.x) * scale
-  let speed = inputState.sprint ? PHYSICS.sprintSpeed : PHYSICS.walkSpeed
+  let speed = (inputState.sprint ? PHYSICS.sprintSpeed : PHYSICS.walkSpeed) * speedScale(inputState.sprint) // Scout / Heavy class
   if (script.on) {
     wishX = script.wishX
     wishZ = script.wishZ

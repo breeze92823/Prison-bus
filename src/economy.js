@@ -3,41 +3,44 @@
 // Cash or Wins. The state lives in localStorage (guests, offline play) and, for a
 // signed-in player, on the game server: net.js sends snapshot() and applies the
 // stored save with hydrate().
-import { ECONOMY, FUEL, HUNGER } from './config.js'
+import { ECONOMY, FUEL, HUNGER, LOBBY_PERKS, SHOP_ITEMS } from './config.js'
 
 // kind: weapon | class | vehicle | bundle | pass | pack
 export const CATALOG = {
+  // Weapons are melee in the game: `power` x the hit (perks.js weaponPower).
   weapons: [
-    { id: 'baton', name: 'Baton', desc: 'Standard issue. Free.', price: null, icon: 'baton', owned: true },
-    { id: 'pistol', name: 'Pistol', desc: 'Light sidearm, quick draw.', price: { cash: 1200 }, icon: 'pistol' },
-    { id: 'shotgun', name: 'Pump Shotgun', desc: 'Close range crowd control.', price: { cash: 3500 }, icon: 'shotgun' },
-    { id: 'smg', name: 'SMG', desc: 'High rate of fire.', price: { cash: 6000 }, icon: 'smg' },
-    { id: 'rifle', name: 'Assault Rifle', desc: 'Accurate at any range.', price: { cash: 9500 }, icon: 'rifle' },
-    { id: 'sniper', name: 'Sniper', desc: 'One shot, long reach.', price: { cash: 15000 }, icon: 'sniper' },
+    { id: 'baton', name: 'Baton', desc: 'Standard issue. Free.', price: null, icon: 'baton', owned: true, power: 1 },
+    { id: 'pistol', name: 'Pistol', desc: 'Pistol-whip: hits 10% harder.', price: { cash: 1500 }, icon: 'pistol', power: 1.1 },
+    { id: 'shotgun', name: 'Pump Shotgun', desc: 'Heavy stock: hits 20% harder.', price: { cash: 3000 }, icon: 'shotgun', power: 1.2 },
+    { id: 'smg', name: 'SMG', desc: 'Quick and solid: hits 30% harder.', price: { cash: 5000 }, icon: 'smg', power: 1.3 },
+    { id: 'rifle', name: 'Assault Rifle', desc: 'Long butt: hits 40% harder.', price: { cash: 7500 }, icon: 'rifle', power: 1.4 },
+    { id: 'sniper', name: 'Sniper', desc: 'The longest reach: hits 50% harder.', price: { cash: 11000 }, icon: 'sniper', power: 1.5 },
   ],
+  // Equip one; its perk works on the road (perks.js).
   classes: [
     { id: 'rookie', name: 'Rookie', desc: 'No perks, no worries.', price: null, icon: 'rookie', owned: true },
-    { id: 'medic', name: 'Medic', desc: 'Heals nearby passengers.', price: { cash: 2000 }, icon: 'medic' },
-    { id: 'scout', name: 'Scout', desc: '+15% sprint speed.', price: { cash: 5000 }, icon: 'scout' },
-    { id: 'engineer', name: 'Engineer', desc: 'Repairs the bus on the run.', price: { cash: 4000 }, icon: 'engineer' },
-    { id: 'heavy', name: 'Heavy', desc: 'Extra armour, slower.', price: { cash: 7500 }, icon: 'heavy' },
+    { id: 'medic', name: 'Medic', desc: 'Bandages and med kits heal 50% more.', price: { cash: 2500 }, icon: 'medic' },
+    { id: 'scout', name: 'Scout', desc: '+15% sprint speed.', price: { cash: 2000 }, icon: 'scout' },
+    { id: 'engineer', name: 'Engineer', desc: 'The engine slowly repairs itself on the road.', price: { cash: 4000 }, icon: 'engineer' },
+    { id: 'heavy', name: 'Heavy', desc: 'Take 25% less damage, move 8% slower.', price: { cash: 4500 }, icon: 'heavy' },
   ],
+  // Equip one: it repaints your prison bus (perks.js busSkin).
   vehicles: [
-    { id: 'bus-yellow', name: 'Classic Yellow', desc: 'The original ride.', price: null, icon: 'bus', color: '#f2ac18', owned: true },
+    { id: 'bus-yellow', name: 'The Old Wreck', desc: 'The bus you fixed up in the depot. Free.', price: null, icon: 'bus', color: '#a0705f', owned: true },
     { id: 'bus-blue', name: 'Night Shift', desc: 'Deep blue paint.', price: { cash: 1500 }, icon: 'bus', color: '#2457c5' },
-    { id: 'bus-red', name: 'Fire Line', desc: 'Red with black rails.', price: { cash: 2500 }, icon: 'bus', color: '#c9232a' },
-    { id: 'bus-rust', name: 'Junkyard', desc: 'Rust and attitude.', price: { cash: 3000 }, icon: 'bus', color: '#7e5546' },
+    { id: 'bus-red', name: 'Fire Line', desc: 'Red with black rails.', price: { cash: 2000 }, icon: 'bus', color: '#c9232a' },
+    { id: 'bus-rust', name: 'Junkyard', desc: 'Rust and attitude.', price: { cash: 1000 }, icon: 'bus', color: '#7e5546' },
     { id: 'bus-gold', name: 'Gold Bus', desc: 'Reward: follow the game.', price: null, reward: 'gold', icon: 'bus', color: '#f4c430' },
-    { id: 'bus-armored', name: 'Spiked Warden', desc: 'Exclusive armoured bus.', price: { wins: 120 }, icon: 'bus', color: '#c9232a' },
+    { id: 'bus-armored', name: 'Spiked Warden', desc: 'Armoured red bus: works as Armor Plating.', price: { wins: 45 }, icon: 'bus', color: '#c9232a' },
   ],
   shop: [
-    { id: 'starter', name: 'Starter Pack', desc: 'Pistol + Medic class.', price: { cash: 1999 }, was: { cash: 3200 }, icon: 'pack', grants: ['pistol', 'medic'] },
-    { id: 'bundle-inferno', name: 'Inferno Bundle', desc: '6 remodelled guns, lava finish.', price: { wins: 40 }, icon: 'inferno' },
-    { id: 'bundle-volt', name: 'Volt Bundle', desc: '6 remodelled guns, neon finish.', price: { wins: 40 }, icon: 'volt' },
-    { id: 'bus-armored', name: 'Spiked Warden', desc: 'Exclusive armoured bus.', price: { wins: 120 }, icon: 'bus', color: '#c9232a' },
-    { id: 'crate', name: 'Skin Crate', desc: 'A random weapon skin.', price: { cash: 1000 }, icon: 'crate', repeatable: true },
+    { id: 'starter', name: 'Starter Pack', desc: 'Pistol + Medic class.', price: { cash: 2999 }, was: { cash: 4000 }, icon: 'pack', grants: ['pistol', 'medic'] },
+    { id: 'bundle-inferno', name: 'Inferno Bundle', desc: 'Shotgun + Assault Rifle + Heavy class.', price: { wins: 25 }, icon: 'inferno', grants: ['shotgun', 'rifle', 'heavy'] },
+    { id: 'bundle-volt', name: 'Volt Bundle', desc: 'SMG + Sniper + Scout class.', price: { wins: 30 }, icon: 'volt', grants: ['smg', 'sniper', 'scout'] },
+    { id: 'bus-armored', name: 'Spiked Warden', desc: 'Armoured red bus: works as Armor Plating.', price: { wins: 45 }, icon: 'bus', color: '#c9232a' },
+    { id: 'crate', name: 'Supply Crate', desc: '6 random road supplies: food, first aid, jerry cans.', price: { cash: 150 }, icon: 'crate', repeatable: true },
   ],
-  pass: { id: 'pass', name: 'Season Pass', desc: 'Double Cash from matches, a pass bus skin and 30 reward tiers.', price: { wins: 25 } },
+  pass: { id: 'pass', name: 'Season Pass', desc: '+20% on every prison payout and +2 Wins per delivery.', price: { wins: 30 } },
 }
 
 const listeners = new Set()
@@ -116,9 +119,16 @@ export function buy(item) {
   if (item.price.cash != null) state.cash -= item.price.cash
   else state.wins -= item.price.wins
   if (item.id === 'crate') {
-    const skins = ['Tiger Stripe', 'Arctic', 'Toxic', 'Midnight', 'Candy', 'Carbon']
+    // Supply Crate: random road supplies into the bag.
+    const C = LOBBY_PERKS.crate
+    const got = {}
+    for (let i = 0; i < C.items; i++) {
+      const id = C.from[Math.floor(Math.random() * C.from.length)]
+      state.bag[id] = (state.bag[id] ?? 0) + 1
+      got[id] = (got[id] ?? 0) + 1
+    }
     save()
-    return { ok: true, message: `Crate opened: ${skins[Math.floor(Math.random() * skins.length)]} skin!` }
+    return { ok: true, message: `Crate opened: ${Object.entries(got).map(([id, n]) => `${n}x ${SHOP_ITEMS[id]?.name ?? id}`).join(', ')}` }
   }
   state.owned.push(item.id)
   for (const g of item.grants ?? []) if (!state.owned.includes(g)) state.owned.push(g)

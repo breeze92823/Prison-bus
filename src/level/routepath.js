@@ -1,4 +1,4 @@
-import { HAZARDS, SIDEROADS, STATIONS, STOPS, STREAM, TERRAIN, TRIP } from '../config.js'
+import { CAMPS, HAZARDS, NG_LEVEL, SIDEROADS, STATIONS, STOPS, STREAM, TERRAIN, TRIP } from '../config.js'
 import { areaNum } from './areas.js'
 import { mulberry32 } from '../textures.js'
 
@@ -175,16 +175,71 @@ LOT_LAYOUTS.police = {
     { a0: 35, a1: 41, c0: -38, c1: -22 },
   ],
 }
-const LOT_SIZE = { fuel: SL, diner: STOPS.diner.lot, garage: STOPS.garage.lot, police: STOPS.police.lot }
-const MAX_LEN = Math.max(SL.len, STOPS.diner.lot.len, STOPS.garage.lot.len, STOPS.police.lot.len)
+// A bandit camp (after the user's reference shots): a plank palisade with a gate (tall
+// posts hung with red cloth) round a dirt yard: a shed under a blue tarp, an A-frame canvas
+// tent, a small green tent, a fire pit with benches, barrels and crates; stepping stones
+// from the gate toward the road. `posts`: where the bandits stand guard; `loot`: the spots
+// to search (camps.js).
+LOT_LAYOUTS.camp = {
+  edge: ROAD_EDGE,
+  back: ROAD_EDGE + STOPS.camp.lot.depth,
+  half: STOPS.camp.lot.len / 2,
+  fence: { a0: -20, a1: 20, c0: -60, c1: -26, gate: 3.5 },
+  yard: { a0: -14, a1: 13, c0: -56, c1: -32 },
+  shed: { a: -9, c: -51, w: 8, d: 6, h: 3 },
+  tent: { a: 8, c: -50, len: 8, w: 5, h: 3.4 },
+  hut: { a: 14, c: -35 }, // the small green tent
+  fire: { a: 0, c: -41 },
+  posts: [{ a: -3, c: -38 }, { a: 4, c: -44 }, { a: -12, c: -34 }, { a: 12, c: -45 }, { a: 0, c: -29 }],
+  loot: [
+    { a: -9, c: -48.5, name: 'Shed' },
+    { a: 8, c: -46.2, name: 'Tent' },
+    { a: -15.5, c: -40, name: 'Crate' },
+    { a: 16, c: -29.5, name: 'Barrel' },
+    { a: -7, c: -31, name: 'Crates' },
+  ],
+  blocks: [{ a0: -21, a1: 21, c0: -61, c1: -25 }],
+}
+// A bandit village (after the user's reference shots): a lane off the road with a
+// sidewalk, four run-down houses on stilts behind blue picket fences (porch with steps and
+// a lamp, boarded windows, a mailbox; inside one room: bed, wardrobe, sofa, table and
+// chairs, a bookshelf, a picture, a bare bulb), a caravan and a wrecked bus.
+LOT_LAYOUTS.village = {
+  edge: ROAD_EDGE,
+  back: ROAD_EDGE + STOPS.village.lot.depth,
+  half: STOPS.village.lot.len / 2,
+  lane: { c0: -21, c1: -10 },
+  walk: { c0: -23.5, c1: -21 },
+  houses: [-48, -16, 16, 48].map((a, i) => ({ a, front: -28, back: -40, half: 5.5, floor: 0.6, porch: 3, door: 1.5, h: 3.2, boarded: i % 2 })),
+  trailer: { a: -63, c: -32, len: 9, w: 3 },
+  wreck: { a: 63, c: -36 },
+  posts: [{ a: -46, c: -26.2 }, { a: -14, c: -26.2 }, { a: 18, c: -26.2 }, { a: 50, c: -26.2 }, { a: -32, c: -18 }, { a: 32, c: -18 }],
+  loot: [
+    ...[-48, -16, 16, 48].flatMap((a, i) => [
+      { a: a - 3.6, c: -38.3, name: 'Wardrobe', floor: 0.6 },
+      ...(i % 2 ? [] : [{ a: a + 3.8, c: -38.6, name: 'Drawers', floor: 0.6 }]),
+    ]),
+    { a: -63, c: -29.8, name: 'Caravan' },
+    { a: 63, c: -33.2, name: 'Wrecked Bus' },
+  ],
+  blocks: [
+    ...[-48, -16, 16, 48].map((a) => ({ a0: a - 7, a1: a + 7, c0: -41, c1: -23.5 })),
+    { a0: -68, a1: -58, c0: -35, c1: -29 },
+    { a0: 56, a1: 70, c0: -40, c1: -32 },
+  ],
+}
+const LOT_SIZE = { fuel: SL, diner: STOPS.diner.lot, garage: STOPS.garage.lot, police: STOPS.police.lot, camp: STOPS.camp.lot, village: STOPS.village.lot }
+const MAX_LEN = Math.max(...Object.values(LOT_SIZE).map((l) => l.len))
 const FLAT_REACH = MAX_LEN / 2 + 20 + STATIONS.flatten
 const flatK = (z, st) => 1 - smooth(st.lot.len / 2 + 20, st.lot.len / 2 + 20 + STATIONS.flatten, Math.abs(z - st.z))
 // All the stops, sorted by z. Fuel stations first claim their spots, then the diners and
 // garages, each kept STOPS.spacing m from those already placed.
 export const STATION_LIST = []
+// New Game+ routes move every stop up to STATIONS.search m (Route 1 keeps its layout).
+const stopRand = mulberry32(STREAM.seed + 991)
 function placeStop(kind, frac, index, count) {
   const lot = LOT_SIZE[kind]
-  const z0 = G.z + frac * L
+  const z0 = G.z + frac * L + (NG_LEVEL ? (stopRand() * 2 - 1) * STATIONS.search : 0)
   let best = null
   let bestBend = Infinity
   for (let z = z0 - STATIONS.search; z <= z0 + STATIONS.search; z += 25) {
@@ -214,9 +269,23 @@ function placeStop(kind, frac, index, count) {
   })
 }
 STATIONS.at.forEach((f, i, all) => placeStop('fuel', f, i, all.length))
-for (const kind of ['police', 'garage', 'diner']) STOPS[kind].at.forEach((f, i, all) => placeStop(kind, f, i, all.length))
+for (const kind of ['police', 'garage', 'diner', 'camp', 'village']) STOPS[kind].at.forEach((f, i, all) => placeStop(kind, f, i, all.length))
 STATION_LIST.sort((a, b) => a.z - b.z)
 export const FUEL_STATIONS = STATION_LIST.filter((st) => st.kind === 'fuel')
+// Bandit camps and villages (camps.js): each gets `camp` (its index here), `bandits` and
+// `bounty` (seeded; more along the route).
+export const CAMP_LIST = STATION_LIST.filter((st) => st.kind === 'camp' || st.kind === 'village')
+{
+  const r = mulberry32(STREAM.seed + 7177)
+  CAMP_LIST.forEach((st, i) => {
+    const t = (st.z - G.z) / L
+    const [n0, n1] = CAMPS.bandits[st.kind]
+    const [b0, b1] = CAMPS.bounty[st.kind]
+    st.camp = i
+    st.bandits = n0 + Math.floor(r() * (n1 - n0 + 1))
+    st.bounty = Math.round((b0 + (b1 - b0) * t) / 10) * 10
+  })
+}
 // The stop whose z is within d m of z (they are kilometres apart), or null.
 export function stationNear(z, d) {
   for (const st of STATION_LIST) if (Math.abs(z - st.z) < d) return st
@@ -527,22 +596,50 @@ export const HAZARD_LIST = []
     const u1 = full ? TRIP.roadHalf : lane < 0 ? -0.4 : TRIP.roadHalf
     HAZARD_LIST.push({ kind: 'spikes', z, u0, u1, full, index: HAZARD_LIST.length })
   }
-  for (let z = G.z + HZ.start; z < roadEnd; z += HZ.roadblockEvery + (r() * 2 - 1) * HZ.jitter) {
+  // The area's danger: hazards come that much more often, dearer and better manned.
+  const danger = (z) => areaNum(z, 'danger')
+  for (let z = G.z + HZ.start; z < roadEnd; z += (HZ.roadblockEvery + (r() * 2 - 1) * HZ.jitter) / danger(z)) {
     let at = z
     for (let k = 0; k < 12 && !ok(at); k++) at += 230
     if (!ok(at)) continue
     const t = (at - G.z) / L
-    const n = HZ.bandits[0] + Math.floor(r() * (HZ.bandits[1] - HZ.bandits[0] + 1))
-    HAZARD_LIST.push({ kind: 'roadblock', z: at, bandits: n, toll: Math.round((HZ.toll[0] + (HZ.toll[1] - HZ.toll[0]) * t) / 10) * 10, index: HAZARD_LIST.length })
+    const d = danger(at)
+    const n = HZ.bandits[0] + Math.floor(r() * (HZ.bandits[1] - HZ.bandits[0] + 1)) + (d >= 1.4 ? 1 : 0)
+    HAZARD_LIST.push({ kind: 'roadblock', z: at, bandits: n, danger: d, toll: Math.round(((HZ.toll[0] + (HZ.toll[1] - HZ.toll[0]) * t) * d) / 10) * 10, index: HAZARD_LIST.length })
     if (r() < HZ.beforeBlock) strip(at - (HZ.beforeGap[0] + r() * (HZ.beforeGap[1] - HZ.beforeGap[0])), r() < HZ.fullWidth)
   }
-  for (let z = G.z + HZ.start * 0.6; z < roadEnd; z += HZ.spikesEvery + (r() * 2 - 1) * HZ.jitter) {
+  for (let z = G.z + HZ.start * 0.6; z < roadEnd; z += (HZ.spikesEvery + (r() * 2 - 1) * HZ.jitter) / danger(z)) {
     let at = z
     for (let k = 0; k < 12 && !ok(at); k++) at += 230
     if (ok(at)) strip(at, r() < HZ.fullWidth)
   }
+  // Rockslides where the area has `rocks`: boulders across one lane (kept off the others).
+  for (let z = G.z + HZ.start; z < roadEnd; z += HZ.rocksEvery * (0.7 + r() * 0.6)) {
+    if (areaNum(z, 'rocks') < 0.5 || r() > areaNum(z, 'rocks')) continue
+    let at = z
+    for (let k = 0; k < 12 && !ok(at); k++) at += 230
+    if (!ok(at) || areaNum(at, 'rocks') < 0.5) continue
+    const lane = r() < 0.5 ? -1 : 1
+    HAZARD_LIST.push({ kind: 'rocks', z: at, lane, u0: lane < 0 ? -HZ.rockLane[1] : HZ.rockLane[0], u1: lane < 0 ? -HZ.rockLane[0] : HZ.rockLane[1], index: HAZARD_LIST.length })
+  }
   HAZARD_LIST.sort((a, b) => a.z - b.z)
-  HAZARD_LIST.forEach((h, i) => (h.index = i))
+  HAZARD_LIST.forEach((h, i) => {
+    h.index = i
+    // The nearest camp within CAMPS.territory runs it (cleared with the camp), else none.
+    let best = null
+    for (const st of CAMP_LIST) if (Math.abs(st.z - h.z) < CAMPS.territory && (!best || Math.abs(st.z - h.z) < Math.abs(best.z - h.z))) best = st
+    h.camp = best && h.kind !== 'rocks' ? best.camp : -1
+  })
+}
+export const ROCK_LIST = HAZARD_LIST.filter((h) => h.kind === 'rocks')
+// Is route (x, z) inside a rockslide's boulders (the bus may not drive there)?
+export function rockAt(x, z) {
+  for (const h of ROCK_LIST) {
+    if (Math.abs(z - h.z) > 3.2) continue
+    const u = crossOffset(x, z)
+    if (u > h.u0 && u < h.u1) return true
+  }
+  return false
 }
 
 // Roadside features, sorted by z: { z, kind, data }. Gantries at the checkpoints

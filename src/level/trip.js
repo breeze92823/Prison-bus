@@ -1,12 +1,15 @@
 import { Euler, Object3D, PointLight, Quaternion, SpotLight, Vector3 } from 'three'
-import { CONDITION, FUEL, HAZARDS, HEADLIGHTS, PHYSICS, STREAM, TRIP, WORKSHOP } from '../config.js'
+import { CONDITION, FINALE, FUEL, HAZARDS, HEADLIGHTS, NG_LEVEL, PHYSICS, STREAM, TRIP, WORKSHOP } from '../config.js'
 import { inputState } from '../input.js'
 import { carryPlayer, player, script, setKillFloor } from '../player.js'
 import { setEngineDrive } from '../audio.js'
-import { addCash, addRideBonus } from '../economy.js'
+import { addCash } from '../economy.js'
+import { hasUpgrade, upgrade } from './upgrades.js'
+import { run } from './runstats.js'
+import { clock } from '../clock.js'
 import { RAPIER, alpha, onLateTick, world } from '../physics.js'
 import { onShift, origin, resetOrigin, shiftOrigin } from '../origin.js'
-import { centerX, groundY, lotDrivable, onSideRoad, roadEnd } from './routepath.js'
+import { centerX, groundY, lotDrivable, onSideRoad, roadEnd, rockAt } from './routepath.js'
 import { BUS } from '../lobby/bus.js'
 import { DOOR_SOLID, FUEL_CAP, SEATS, SOLIDS } from './ridebus.js'
 import { createFuel } from './fuel.js'
@@ -67,7 +70,8 @@ function pointOk(px, pz) {
     return true
   }
   if (pz > roadBlockZ) return false // the depot tutorial's washed-out road (tutorial.js)
-  return (Math.abs(px - centerX(pz)) < TRIP.rail - 0.35 || lotDrivable(px, pz) || onSideRoad(px, pz)) && pz < roadEnd - 1
+  // A rockslide blocks its lane (routepath.js rockAt): steer round it.
+  return (Math.abs(px - centerX(pz)) < TRIP.rail - 0.35 || lotDrivable(px, pz) || onSideRoad(px, pz)) && pz < roadEnd - 1 && !rockAt(px, pz)
 }
 // Route z the bus may not pass (a tutorial road task not done yet), or Infinity.
 let roadBlockZ = Infinity
@@ -188,11 +192,11 @@ export function createTrip(workshop, ride, deps) {
   const order = document.createElement('div')
   order.className = 'trip-order'
   order.innerHTML = `
-    <div class="to-title">NEW ORDER</div>
+    <div class="to-title">NEW ORDER${NG_LEVEL ? ` · ROUTE ${NG_LEVEL + 1}` : ''}</div>
     <div class="to-body">Drive the bus to the <b>State Prison</b>.</div>
     <div class="to-row"><span>Distance</span><b>${TRIP.displayMiles} mi</b></div>
-    <div class="to-row"><span>Pay</span><b>$${TRIP.reward.cash} + ${TRIP.reward.wins} Wins</b></div>
-    <div class="to-row"><span>Checkpoints</span><b>${TRIP.checkpoints.length} × +$${TRIP.checkpointCash}</b></div>
+    <div class="to-row"><span>Pay</span><b>Big payout at the prison: per prisoner + stars</b></div>${NG_LEVEL ? `<div class="to-row"><span>New Game+</span><b>Tougher road, +${Math.round(FINALE.ng.pay * NG_LEVEL * 100)}% pay</b></div>` : ''}
+    <div class="to-row"><span>Checkpoints</span><b>${TRIP.checkpoints.length} × $${TRIP.checkpointCash} per prisoner</b></div>
     <div class="to-btns">
       <button class="to-btn to-accept" type="button">ACCEPT <kbd>E</kbd></button>
       <button class="to-btn to-decline" type="button">DECLINE <kbd>Q</kbd></button>
@@ -269,9 +273,11 @@ export function createTrip(workshop, ride, deps) {
     if (now - lastKnock < CD.hitGap) return
     lastKnock = now
     deps.onKnock?.(Math.abs(v)) // prisoners get agitated (combat.js)
-    cond.engine = Math.max(0, cond.engine - k * CD.hit.engine)
-    for (let i = 0; i < 4; i++) cond.tyres[i] = Math.max(0, cond.tyres[i] - k * CD.hit.tyres * (0.6 + 0.2 * i))
-    setCage(cond.cage - k * CD.hit.cage)
+    // Armor Plating takes some of every knock; the Reinforced Cage some of the cage's share.
+    const armor = hasUpgrade('armor') ? upgrade('armor').k : 1
+    cond.engine = Math.max(0, cond.engine - k * armor * CD.hit.engine)
+    for (let i = 0; i < 4; i++) cond.tyres[i] = Math.max(0, cond.tyres[i] - k * armor * CD.hit.tyres * (0.6 + 0.2 * i))
+    setCage(cond.cage - k * armor * (hasUpgrade('cage') ? upgrade('cage').k : 1) * CD.hit.cage)
     checkCondition()
   }
   function checkCondition() {
@@ -394,6 +400,13 @@ export function createTrip(workshop, ride, deps) {
       c.setRotation(partQ)
     }
   }
+  // Would the bus at (x, z, h) be into a rockslide's boulders (routepath.js rockAt)?
+  function inRocks(x, z, h) {
+    const fx = Math.sin(h)
+    const fz = Math.cos(h)
+    for (const [a, s] of SAMPLES) if (rockAt(x + fx * a + fz * s, z + fz * a - fx * s)) return true
+    return false
+  }
   function valid(x, z, h) {
     const fx = Math.sin(h)
     const fz = Math.cos(h)
@@ -430,9 +443,11 @@ export function createTrip(workshop, ride, deps) {
     while (passed < TRIP.checkpoints.length && d >= TRIP.checkpoints[passed]) {
       cpEls[passed].classList.add('done')
       passed++
-      addCash(TRIP.checkpointCash)
+      // Checkpoint pay: TRIP.checkpointCash for each prisoner aboard (an empty bus gets none).
+      const pay = TRIP.checkpointCash * occupied.size
+      if (pay) addCash(pay)
       sfx.checkpoint()
-      toast(`Checkpoint ${passed}/${TRIP.checkpoints.length}! +$${TRIP.checkpointCash}`, 'good')
+      toast(`Checkpoint ${passed}/${TRIP.checkpoints.length}!${pay ? ` +$${pay} for ${occupied.size} prisoner${occupied.size > 1 ? 's' : ''} aboard` : ' (no prisoners aboard: no pay)'}`, pay ? 'good' : undefined)
       deps.onCheckpoint?.(G.z + TRIP.checkpoints[passed - 1] * TRIP.length) // prisoners' per-mile pay
     }
   }
@@ -489,7 +504,7 @@ export function createTrip(workshop, ride, deps) {
     phase = 'trip'
     setDoor(true) // the door shuts before the bus moves off
     stillFor = 0
-    spares = HAZARDS.sparesPerTrip
+    spares = HAZARDS.sparesPerTrip + (hasUpgrade('roof') ? upgrade('roof').spares : 0)
     running = !fuel.empty // the tank was filled in the depot (tutorial.js) or by reset()
     lowWarned = false
     fuelShown = ''
@@ -498,7 +513,8 @@ export function createTrip(workshop, ride, deps) {
     for (const el of cpEls) el.classList.remove('done')
     lastMilesText = ''
     setUi()
-    toast('Drive the bus to the prison!', 'good')
+    toast(NG_LEVEL ? `Route ${NG_LEVEL + 1} (New Game+): a new highway, tougher bandits, better pay. Drive to the prison!` : 'Drive the bus to the prison!', 'good')
+    run.reset((clock.day - 1) * 24 + clock.hours) // this trip's stats for the stars (finale.js)
   }
   // Decline the order: get up from the driver's seat (the bus stays parked).
   function decline() {
@@ -509,9 +525,8 @@ export function createTrip(workshop, ride, deps) {
   function arrive() {
     phase = 'arrived'
     arriveTimer = 0
-    addRideBonus(TRIP.reward.cash, TRIP.reward.wins)
     sfx.fixed()
-    toast(`Delivered to the prison! +$${TRIP.reward.cash} and +${TRIP.reward.wins} Wins`, 'good')
+    toast('You made it to the State Prison!', 'good') // the payout and stars: finale.js, from deps.onArrive
     deps.onDeliver?.() // the prisoners' delivery bonuses
     setUi()
   }
@@ -552,7 +567,7 @@ export function createTrip(workshop, ride, deps) {
     const offRoad = bus.z < G.z ? true : Math.abs(bus.x - centerX(bus.z)) > TRIP.roadHalf + TRIP.shoulder * 0.5
     const climb = v > 0 ? Math.max(0, bus.grade) : Math.max(0, -bus.grade)
     const flatN = (cond.tyres[0] <= 0) + (cond.tyres[1] <= 0) + (cond.tyres[2] <= 0) + (cond.tyres[3] <= 0)
-    const cap = (offRoad ? D.offRoadSpeed : D.maxSpeed) * (1 - D.climbSlow * climb) * condCap() * Math.max(0.3, 1 - HAZARDS.flatSlow * flatN)
+    const cap = (offRoad ? D.offRoadSpeed : D.maxSpeed) * (1 - D.climbSlow * climb) * condCap() * Math.max(0.3, 1 - HAZARDS.flatSlow * flatN) * (deps.grip?.() ?? 1) // weather.js: a slick road
     if (v > cap) v = Math.max(cap, v - D.brake * 0.5 * dt)
     // A tutorial road task ahead: the bus brakes by itself so it stops just short of it.
     if (v > 0 && roadBlockZ < Infinity) {
@@ -580,6 +595,12 @@ export function createTrip(workshop, ride, deps) {
       }
       knock(v)
       bus.speed = 0
+    } else if (Math.abs(v) > 0.5 && inRocks(nx, nz, nh) && !inRocks(bus.x, bus.z, bus.h)) {
+      // Into a rockslide: a crash, the bus bounces back.
+      sfx.bump(Math.min(1, Math.abs(v) / 14))
+      shake = Math.min(1, Math.abs(v) / 10)
+      knock(Math.abs(v))
+      bus.speed = -v * 0.15
     } else if (valid(nx, nz, nh)) {
       bus.x = nx
       bus.z = nz
@@ -806,12 +827,15 @@ export function createTrip(workshop, ride, deps) {
       roadBlockZ = Math.min(tutorialBlockZ, hazardBlockZ)
     },
     // Tyre i (0 FL, 1 FR, 2 RL, 3 RR) goes flat (a spike strip, thieves).
-    puncture(i) {
-      if (cond.tyres[i] <= 0) return false
-      cond.tyres[i] = 0
+    // Spikes (or thieves, `take`) on tyre i: 'flat', 'runflat' (a Run-Flat Tyre holds at
+    // UPGRADES runflat.tyre) or false (nothing more to lose).
+    puncture(i, take = false) {
+      const rf = !take && hasUpgrade('runflat') ? upgrade('runflat').tyre : 0
+      if (cond.tyres[i] <= rf) return false
+      cond.tyres[i] = rf
       fuelShown = ''
       checkCondition()
-      return true
+      return rf ? 'runflat' : 'flat'
     },
     get flats() {
       return cond.tyres.filter((t) => t <= 0).length
@@ -1012,7 +1036,9 @@ export function createTrip(workshop, ride, deps) {
       if (phase === 'off') return false
       // Headlights with the dark (and the engine running, or parked in the depot).
       const dark = deps.night?.() ?? 0
-      beams.intensity = (running || phase === 'parked' ? 1 : 0) * Math.max(0, dark - 0.15) * H.intensity
+      const lamps = hasUpgrade('spotlights') ? upgrade('spotlights') : null // (not `spot`: that is the seat you sit in)
+      beams.intensity = (running || phase === 'parked' ? 1 : 0) * Math.max(0, dark - 0.15) * H.intensity * (lamps ? lamps.k : 1)
+      beams.distance = H.distance * (lamps ? lamps.reach : 1)
       cabinLight.intensity = dark * H.cabin
       viewP.lerpVectors(prevP, currP, alpha)
       viewQ.slerpQuaternions(prevQ, currQ, alpha)

@@ -167,7 +167,8 @@ const THEMES = {
   },
 }
 
-export const BUNDLE_PRICES = { inferno: { wins: 40 }, volt: { wins: 40 } }
+// Kept in step with economy.js CATALOG.shop (the billboards' price tags).
+export const BUNDLE_PRICES = { inferno: { wins: 25 }, volt: { wins: 30 } }
 
 function bundleStage(scene, key, x, z, yaw) {
   const t = THEMES[key]
@@ -195,7 +196,7 @@ function bundleStage(scene, key, x, z, yaw) {
     roundRect(ctx, 3, 3, w - 6, h - 6, 22)
     ctx.stroke()
     signText(ctx, t.name, 40, h / 2 + 2, 52, { align: 'left', fill: '#ffffff', stroke: '#000', line: 6 })
-    signText(ctx, '6 REMODELLED GUNS', 520, h / 2 + 2, 26, { align: 'left', fill: '#dfe6ee', line: 0 })
+    signText(ctx, key === 'inferno' ? '2 GUNS + HEAVY CLASS' : '2 GUNS + SCOUT CLASS', 520, h / 2 + 2, 26, { align: 'left', fill: '#dfe6ee', line: 0 })
     ctx.fillStyle = '#2eb84a'
     roundRect(ctx, w - 230, 12, 210, h - 24, 18)
     ctx.fill()

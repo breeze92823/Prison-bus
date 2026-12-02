@@ -231,7 +231,8 @@ export function createHud({ sfx, onRespawn, onToggleSound, isMuted, onHotbar, on
       title.innerHTML = `${ICONS.ticket}<span>SEASON PASS</span>`
       const has = owns('pass')
       const wrap = el('div', 'pass-view')
-      const tiers = Array.from({ length: 10 }, (_, i) => `<div class="tier ${has ? 'open' : ''}"><b>${i + 1}</b>${['$500', 'Crate', '$750', 'Spray', '$1,000', 'Crate', 'Trail', '$1,500', 'Crate', 'Pass Bus'][i]}</div>`).join('')
+      // What the pass does (perks.js passBonus): on every delivery at the prison.
+      const tiers = [['+20%', 'Prison payouts'], ['+2', 'Wins per delivery']].map(([b, t]) => `<div class="tier ${has ? 'open' : ''}"><b>${b}</b>${t}</div>`).join('')
       wrap.innerHTML = `<p>${p.desc}</p><div class="tiers">${tiers}</div>`
       const b = has
         ? btn('item-buy owned big', 'PASS ACTIVE', () => {})
@@ -391,12 +392,13 @@ export function createHud({ sfx, onRespawn, onToggleSound, isMuted, onHotbar, on
       cargoEl.querySelector('span').textContent = `${n}/${cap}`
       cargoEl.classList.toggle('full', n >= cap)
     },
-    setClock(text, night) {
-      const key = text + night
+    // weather: an icon (weather.js; '' when clear) shown instead of the sun / moon.
+    setClock(text, night, weather = '') {
+      const key = text + night + weather
       if (key === clockShown) return
       clockShown = key
       clockEl.querySelector('span').textContent = text
-      clockEl.querySelector('i').textContent = night ? '☾' : '☀'
+      clockEl.querySelector('i').textContent = weather || (night ? '☾' : '☀')
       clockEl.classList.toggle('night', night)
     },
     // 0..1 of the hunger bar; the DOM is only touched when it visibly changes.

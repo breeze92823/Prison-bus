@@ -305,6 +305,15 @@ export const sfx = {
     tone(sfxBus, t, { type: 'sawtooth', freq: 85, to: 70, peak: 0.07, attack: 0.08, decay: 0.6 })
     noise(sfxBus, t, { filter: 'lowpass', freq: 380, peak: 0.06, attack: 0.08, decay: 0.6 })
   },
+  // Thunder (weather.js storms): a crack, then a long low rumble; far = 0..1 (later, softer).
+  thunder(far = 0.5) {
+    const t = voice('thunder', 3.5, 1)
+    if (t === null) return
+    const d = far * 0.8
+    noise(sfxBus, t + d, { filter: 'highpass', freq: 1800, peak: 0.12 * (1 - far * 0.7), decay: 0.25 })
+    noise(sfxBus, t + d + 0.05, { filter: 'lowpass', freq: 140, peak: 0.4 * (1 - far * 0.4), attack: 0.12, decay: 2.6 })
+    noise(sfxBus, t + d + 0.6, { filter: 'lowpass', freq: 90, peak: 0.25 * (1 - far * 0.4), attack: 0.3, decay: 2.2 })
+  },
   clank() {
     const t = voice('clank', 0.6, 0.6)
     if (t === null) return

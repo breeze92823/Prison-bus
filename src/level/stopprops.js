@@ -18,7 +18,8 @@ const O = WORKSHOP.origin
 
 export const liveStops = new Set()
 
-function makeBuilder(st) {
+// registry: the Set the finished stop registers in (camps use their own).
+export function makeBuilder(st, registry = liveStops) {
   const g = new Group()
   const textures = []
   const colliders = []
@@ -48,12 +49,12 @@ function makeBuilder(st) {
     const object = new Group()
     object.add(frame)
     entry.st = st
-    liveStops.add(entry)
+    registry.add(entry)
     return {
       object,
       depth: st.layout.half + 10,
       dispose() {
-        liveStops.delete(entry)
+        registry.delete(entry)
         for (const c of colliders) world.removeCollider(c, false)
         colliders.length = 0
         baked.traverse((o) => {

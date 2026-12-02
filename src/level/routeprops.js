@@ -7,7 +7,8 @@ import { centerX } from './routepath.js'
 import { station } from './stationprop.js'
 import { sideroad } from './sideroadprop.js'
 import { diner, garage, police } from './stopprops.js'
-import { roadblock, spikes } from './hazardprops.js'
+import { roadblock, rocks, spikes } from './hazardprops.js'
+import { camp, village } from './campprops.js'
 
 // Roadside set pieces, built when their chunk loads and disposed when it unloads
 // (chunks.js). Each builder takes a feature from routepath.js and returns
@@ -122,4 +123,4 @@ export function prison(f) {
   }
 }
 
-export const PROP_BUILDERS = { gantry, prison, station, sideroad, diner, garage, police, spikes, roadblock }
+export const PROP_BUILDERS = { gantry, prison, station, sideroad, diner, garage, police, spikes, roadblock, rocks, camp, village }

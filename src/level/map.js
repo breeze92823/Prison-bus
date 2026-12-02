@@ -13,14 +13,15 @@ import { MAP, TRIP, WORKSHOP } from '../config.js'
 import { origin } from '../origin.js'
 import { player } from '../player.js'
 import { SIDE_ROADS, STATION_LIST, centerX, roadEnd, stationRoute } from './routepath.js'
+import { campState } from './campprops.js'
 
 const G = TRIP.gate
 const O = WORKSHOP.origin
 const CELLS = Math.ceil((roadEnd - G.z) / MAP.cell) + 1
 const NAMES = { farm: 'Old Farm', quarry: 'Quarry' }
 const SIDE_W = 10 // m drawn for a side road
-const ICON = { farm: '🏚', quarry: '⛏', station: '⛽', fuel: '⛽', diner: '🍔', garage: '🔧', police: '🚓', prison: '🏛' }
-const STOP_LABEL = { diner: 'Diner', garage: 'Mechanic', police: 'Police' }
+const ICON = { farm: '🏚', quarry: '⛏', station: '⛽', fuel: '⛽', diner: '🍔', garage: '🔧', police: '🚓', prison: '🏛', camp: '⛺', village: '🏘' }
+const STOP_LABEL = { diner: 'Diner', garage: 'Mechanic', police: 'Police', camp: 'Bandit Camp', village: 'Bandit Village' }
 
 export function createMap({ trip, sfx, onOpen }) {
   const explored = new Uint8Array(CELLS)
@@ -217,7 +218,7 @@ export function createMap({ trip, sfx, onOpen }) {
     for (const st of STATION_LIST) {
       if (st.z < z0 || st.z > z1 || !seen(st.z)) continue
       stationRoute(st, 0, -st.layout.back / 2, P)
-      label(st.kind === 'fuel' ? `${ICON.fuel} $${st.price.toFixed(2)}/gal` : `${ICON[st.kind]} ${STOP_LABEL[st.kind]}`, sx(P.x), sz(P.z))
+      label(st.kind === 'fuel' ? `${ICON.fuel} $${st.price.toFixed(2)}/gal` : `${ICON[st.kind]} ${STOP_LABEL[st.kind]}${st.camp !== undefined && campState.get(st.camp)?.cleared ? ' ✓' : ''}`, sx(P.x), sz(P.z))
     }
     if (roadEnd > z0 && roadEnd < z1) label(`${ICON.prison} State Prison`, sx(centerX(roadEnd)), sz(roadEnd) - 14 * dpr)
     // The bus (a box along its heading) and you (a dot) on foot.

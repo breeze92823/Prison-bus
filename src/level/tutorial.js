@@ -413,7 +413,7 @@ export function createTutorial(deps) {
       welded = fueled = canTaken = roadDone = true
       carrying = null
       trip.setCage(100)
-      trip.fuel.set(FUEL.capacity)
+      trip.fuel.set(Infinity)
       for (const id of ['welder', 'shovel', 'axe']) grantTool(id)
       cart.welder.visible = cart.can.visible = false
       for (const h of holes) {
@@ -440,7 +440,7 @@ export function createTutorial(deps) {
     skipYard() {
       welded = fueled = canTaken = true
       trip.setCage(100)
-      trip.fuel.set(FUEL.capacity)
+      trip.fuel.set(Infinity)
       grantTool('welder')
       cart.welder.visible = cart.can.visible = false
       refreshCard()
@@ -470,7 +470,7 @@ export function createTutorial(deps) {
       if (!fueled && trip.state === 'parked' && trip.fuel.gallons > 0.01) {
         fueled = true
         setTimeout(() => {
-          trip.fuel.set(FUEL.capacity)
+          trip.fuel.set(Infinity)
           hud.toast('Nice pour! The depot tops off the rest of the tank. Full!', 'good')
           sfx.fit()
         }, 700)

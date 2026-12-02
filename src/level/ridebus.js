@@ -310,6 +310,62 @@ function doorLeaves() {
   return bake(g, false)
 }
 
+// Bus upgrades you can see (upgrades.js): one group per key, shown by setUpgrades().
+function upgradeParts() {
+  const steel = mat('#3a3d42', { roughness: 0.45, metalness: 0.7 })
+  const chrome = mat('#c9ced4', { roughness: 0.25, metalness: 0.9 })
+  const yellow = mat('#f2b632', { roughness: 0.5 })
+  const rubber = mat('#1c1c1e', { roughness: 0.85 })
+  const plate = mat('#55595f', { roughness: 0.6, metalness: 0.6 })
+  const parts = {}
+  const part = (key) => {
+    const g = new Group()
+    g.visible = false
+    parts[key] = g
+    return g
+  }
+  const H = BUS.hood
+  // Ram bar: a heavy push frame ahead of the hood, with yellow and black ends.
+  const ram = part('ram')
+  for (const y of [0.75, 1.55]) box(ram, BUS.W - 0.6, 0.28, 0.28, steel, 0, y, H.z1 + 0.55)
+  for (const x of [-2.6, -1.2, 0, 1.2, 2.6]) box(ram, 0.22, 1.2, 0.26, steel, x, 1.15, H.z1 + 0.58)
+  for (const x of [-1.6, 1.6]) box(ram, 0.2, 0.2, 0.9, steel, x, 1.15, H.z1 + 0.1)
+  for (const s of [-1, 1]) box(ram, 0.5, 1.1, 0.3, yellow, s * (BUS.W / 2 - 0.55), 1.15, H.z1 + 0.6)
+  // Winch: a drum and hook on the front bumper (under the ram when both are fitted).
+  const winch = part('winch')
+  box(winch, 1.6, 0.5, 0.5, steel, 0, 0.45, H.z1 + 0.3)
+  cyl(winch, 0.26, 0.26, 1.2, mat('#7a5a2e', { roughness: 0.7 }), 0, 0.45, H.z1 + 0.62, { rz: Math.PI / 2, seg: 12 })
+  box(winch, 0.16, 0.3, 0.12, chrome, 0, 0.3, H.z1 + 0.95)
+  // Spotlights: two big lamps on the roof's front edge.
+  const spot = part('spotlights')
+  for (const x of [-2.2, 2.2]) {
+    box(spot, 0.12, 0.4, 0.12, steel, x, BUS.roof + 0.2, BUS.z1 - 0.4)
+    cyl(spot, 0.34, 0.3, 0.4, chrome, x, BUS.roof + 0.55, BUS.z1 - 0.3, { rx: Math.PI / 2, seg: 14 })
+    cyl(spot, 0.28, 0.28, 0.02, neon('#fff6d8', 2), x, BUS.roof + 0.55, BUS.z1 - 0.09, { rx: Math.PI / 2, seg: 14 })
+  }
+  // Roof rack with two spare tyres strapped on.
+  const roof = part('roof')
+  for (const x of [-2.4, 2.4]) box(roof, 0.12, 0.12, 8, steel, x, BUS.roof + 0.35, -3)
+  for (const z of [-6.8, -4.2, -1.6, 0.8]) box(roof, 4.9, 0.1, 0.1, steel, 0, BUS.roof + 0.35, z)
+  for (const x of [-2.4, 2.4]) for (const z of [-6.8, 0.8]) box(roof, 0.1, 0.35, 0.1, steel, x, BUS.roof + 0.17, z)
+  for (const z of [-5.3, -2.7]) {
+    cyl(roof, 0.75, 0.75, 0.5, rubber, -0.9, BUS.roof + 0.65, z, { seg: 16 })
+    cyl(roof, 0.36, 0.36, 0.52, chrome, -0.9, BUS.roof + 0.65, z, { seg: 12 })
+  }
+  // CB radio: an aerial whip at the back corner of the roof.
+  const cb = part('cb')
+  box(cb, 0.2, 0.12, 0.2, steel, -BUS.W / 2 + 0.4, BUS.roof + 0.06, BUS.z0 + 0.6)
+  cyl(cb, 0.02, 0.035, 2.6, rubber, -BUS.W / 2 + 0.4, BUS.roof + 1.4, BUS.z0 + 0.6, { seg: 6 })
+  // Armor plating: riveted plates down both sides below the windows.
+  const armor = part('armor')
+  for (const s of [-1, 1]) for (let z = BUS.z0 + 1.6; z < BUS.z1 - 1; z += 2.1) {
+    if (s === BUS.door.side && z > BUS.door.z0 - 1 && z < BUS.door.z1 + 1) continue
+    box(armor, 0.08, 1.0, 2.0, plate, s * (BUS.W / 2 + 0.06), 0.95, z)
+    for (const dz of [-0.85, 0.85]) for (const y of [0.55, 1.35]) box(armor, 0.05, 0.08, 0.08, chrome, s * (BUS.W / 2 + 0.11), y, z + dz)
+  }
+  return parts
+}
+
 export function buildRideBus() {
   const bus = makeBus('wreck', { hollow: true })
   const root = new Group()
@@ -328,6 +384,11 @@ export function buildRideBus() {
   const cage = cageBars()
   root.add(cage.fixed, cage.broken)
   cage.fixed.visible = false
+
+  const parts = upgradeParts()
+  let skinKey = 'wreck|false'
+  let skinBody = bus.root.children[0] // the painted body (the wheels are a sibling)
+  for (const g of Object.values(parts)) root.add(g)
 
   // Dynamic parts.
   // Gauges: fuel + speedometer under the binnacle hood, tilted up toward the driver.
@@ -398,6 +459,20 @@ export function buildRideBus() {
     // Fuel gauge needle, 0 (E, left) .. 1 (F, right).
     setFuel(frac) {
       fuelPivot.rotation.z = Math.PI / 2 - Math.min(1, Math.max(0, frac)) * Math.PI
+    },
+    // Repaints the bus (the equipped lobby skin, perks.js busSkin): swaps the body, keeps the wheels.
+    setSkin({ variant, armored = false }) {
+      const key = variant + '|' + armored
+      if (key === skinKey) return
+      skinKey = key
+      const body = makeBus(variant, { hollow: true, armored, wheels: false }).root.children[0]
+      bus.root.remove(skinBody)
+      bus.root.add(body)
+      skinBody = body
+    },
+    // Shows the fitted upgrades: has(key) -> bool (upgrades.js hasUpgrade).
+    setUpgrades(has) {
+      for (const [k, g] of Object.entries(parts)) g.visible = has(k)
     },
     // The driver's hands on the wheel (first person at the wheel).
     setHands(on) {

@@ -16,6 +16,11 @@
 import { Group } from 'three'
 import { PRISONERS, RESTRAINTS, TRIP } from '../config.js'
 import { addCash, spend } from '../economy.js'
+import { run } from './runstats.js'
+import { hasUpgrade, upgrade } from './upgrades.js'
+
+// Seats for prisoners: PRISONERS.capacity, more with the Extra Cells upgrade.
+const capacity = () => P.capacity + (hasUpgrade('cells') ? upgrade('cells').seats : 0)
 import { bake } from '../bake.js'
 import { box, mat } from '../lobby/kit.js'
 import { roadEnd, stationLocal } from './routepath.js'
@@ -352,13 +357,14 @@ export function createPrisoners({ trip, hud, sfx, report }) {
     const model = seatedModel(p)
     trip.addRider(seat, model)
     roster.push({ p, seat, model, paidZ: trip.busZ, restraint })
+    run.picked++
     sfx.door?.()
-    hud.toast(`${p.name} is aboard (${roster.length}/${P.capacity}).`, 'good')
+    hud.toast(`${p.name} is aboard (${roster.length}/${capacity()}).`, 'good')
     refreshHud()
     return true
   }
   function refreshHud() {
-    hud.setPrisoners(roster.length, P.capacity)
+    hud.setPrisoners(roster.length, capacity())
   }
 
   // Open the reports for a police stop (the bus must be on its lot).
@@ -382,9 +388,9 @@ export function createPrisoners({ trip, hud, sfx, report }) {
         index: total - q.length,
         total,
         seated: roster.length,
-        capacity: P.capacity,
+        capacity: capacity(),
         onAccept(restraint) {
-          if (roster.length >= P.capacity) return
+          if (roster.length >= capacity()) return
           const r = RESTRAINTS.find((x) => x.id === restraint) ?? RESTRAINTS[0]
           if (r.price && !spend(r.price)) {
             sfx.error()
