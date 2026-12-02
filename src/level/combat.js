@@ -10,9 +10,11 @@
 //   attack     at 1, with you aboard, he breaks free (the seated model is swapped for a
 //              standing one in the aisle) and comes for you. At the wheel the cage stops
 //              him while it holds (>= 60%): he bangs on it instead and bends it.
-//   fight      click / F / the HIT button: the weapon in your hand (or your fists) hits
-//              whoever is in front of you within reach. Knocked down, hold E beside him to
-//              lock him back in his seat (calm again); left down, he gets up again.
+//   fight      click / F / the HIT button: the weapon or tool in your hand (or your fists)
+//              hits whoever is in front of you within reach. Knocked down, hold E beside him
+//              to lock him back in his seat (calm again); left down, he gets up again.
+//              A prisoner still on his bench can be hit too (a weapon or tool in hand): he
+//              is knocked sideways, and an aggressive one gets angrier (ATTACKS.seatedHit).
 //   health     his blows take your health (a red flash); bandages and med kits put it back
 //              (hold E with one selected). At 0 you die: deps.onDeath() (main.js: blackout,
 //              hospital bill, the attacker is taken back into custody, you and the bus are
@@ -35,6 +37,9 @@ const CAGE_STAND = { x: CAGE_WELD.x, z: CAGE_WELD.z - 0.7 } // where he bangs on
 const DOOR_WAIT = { x: BUS.door.side * 2.4, z: (BUS.door.z0 + BUS.door.z1) / 2 - 2 } // waiting for you to come back aboard
 const HALF_X = BUS.W / 2 - 0.55
 const lerp = (a, b, t) => a + (b - a) * t
+const NOT_WEAPONS = ['water', 'soda', 'chips', 'chocolate', 'sandwich', 'bandage', 'medkit', 'jerrycan']
+const isArmed = (heldId) => !!heldId && !NOT_WEAPONS.includes(heldId)
+const JOLT = 0.35 // s a seated prisoner reels from a hit
 
 // A standing prisoner (orange jumpsuit, broken cuffs), with limbs to swing. Feet at 0, facing +z.
 function standingModel(p) {
@@ -121,6 +126,8 @@ export function createCombat({ trip, hud, sfx, prisoners, onDeath }) {
   function breakFree(x) {
     const f = state(x)
     f.mode = 'free'
+    f.jolt = 0
+    x.model.rotation.set(0, 0, 0)
     f.hp = lerp(A.hp[0], A.hp[1], (x.p.danger - 1) / 2) * enemyScale()
     const s = trip.seatPoint(x.seat)
     f.pos.x = s.x * 0.6
@@ -199,34 +206,56 @@ export function createCombat({ trip, hud, sfx, prisoners, onDeath }) {
     n.userData.arms[1].rotation.x = punch || sw * 0.6
   }
 
-  // Your swing (click / F / the HIT button): the nearest standing attacker in front of you.
+  // The prisoner of `list` your swing would land on (at(x) = his bus-frame x, z): within
+  // reach and the cone in front of you, favouring the one you are looking at.
+  function aimed(camera, list, at) {
+    camera.getWorldDirection(fwd)
+    let best = null
+    let bestScore = Infinity
+    for (const x of list) {
+      const s = at(x)
+      trip.toWorld([s.x, DECK + 1.2, s.z], v)
+      v.sub(camera.position)
+      const d = Math.hypot(v.x, v.z)
+      if (d > A.player.reach) continue
+      const ang = d < 0.5 ? 0 : Math.acos(Math.max(-1, Math.min(1, (v.x * fwd.x + v.z * fwd.z) / (d * Math.hypot(fwd.x, fwd.z) || 1))))
+      if (ang > A.player.cone || d + ang * 1.5 >= bestScore) continue
+      bestScore = d + ang * 1.5
+      best = x
+    }
+    return best
+  }
+  // The benches can be reached from inside the cabin: on foot or from a passenger seat.
+  const seatedTarget = (camera, heldId) =>
+    isArmed(heldId) && (trip.aboard || (trip.pinned && !trip.seated))
+      ? aimed(camera, prisoners.roster.filter((x) => (!x.fight || x.fight.mode === 'seated') && x.seat !== trip.seatIndex), (x) => trip.seatPoint(x.seat))
+      : null
+
+  function hitSeated(x) {
+    const f = state(x)
+    f.jolt = JOLT
+    sfx.punch(1.2)
+    const name = x.p.name.split(' ')[0]
+    if (!rageOf(x.p)) return cue(`${name}: "Ow! I didn't do anything!"`)
+    f.agit = Math.min(1, f.agit + A.seatedHit * calmOf(x))
+    sfx.growl()
+    cue(`${name}: "You'll pay for that!"`)
+  }
+
+  // Your swing (click / F / the HIT button): a loose prisoner in front of you first, else one
+  // on his bench.
   function swing(camera, heldId) {
     if (swingCool > 0 || dead || !trip.onRoad) return
     swingCool = A.player.every
-    const free = fighters().filter((x) => x.fight.mode === 'free')
-    if (!free.length) {
-      sfx.swing()
-      return
-    }
-    camera.getWorldDirection(fwd)
-    let best = null
-    let bestD = A.player.reach
-    for (const x of free) {
-      trip.toWorld([x.fight.pos.x, DECK + 1.2, x.fight.pos.z], v)
-      v.sub(camera.position)
-      const d = Math.hypot(v.x, v.z)
-      if (d > bestD) continue
-      const ang = d < 0.5 ? 0 : Math.acos(Math.max(-1, Math.min(1, (v.x * fwd.x + v.z * fwd.z) / (d * Math.hypot(fwd.x, fwd.z) || 1))))
-      if (ang > A.player.cone) continue
-      bestD = d
-      best = x
-    }
+    const best = aimed(camera, fighters().filter((x) => x.fight.mode === 'free'), (x) => x.fight.pos)
     if (!best) {
-      sfx.swing()
+      const sitting = seatedTarget(camera, heldId)
+      if (sitting) hitSeated(sitting)
+      else sfx.swing()
       return
     }
     const f = best.fight
-    const armed = heldId && !['water', 'soda', 'chips', 'chocolate', 'sandwich', 'bandage', 'medkit', 'jerrycan'].includes(heldId)
+    const armed = isArmed(heldId)
     f.hp -= armed ? A.player.weapon * weaponPower(heldId) : A.player.fists
     f.hitT = Math.max(f.hitT, 0.5) // staggered
     // Knocked back a little, away from you.
@@ -324,6 +353,12 @@ export function createCombat({ trip, hud, sfx, prisoners, onDeath }) {
         const rage = rageOf(x.p)
         const f = state(x)
         if (f.mode === 'seated') {
+          if (f.jolt > 0) {
+            // Reeling from your hit: rocked sideways on the bench, then upright again.
+            f.jolt = Math.max(0, f.jolt - dt)
+            const k = Math.sin((f.jolt / JOLT) * Math.PI)
+            x.model.rotation.set(-0.12 * k, 0, 0.3 * k)
+          }
           if (!rage) continue
           const seat = trip.seatPoint(x.seat)
           const near = aboard && Math.hypot(px - seat.x, pz - seat.z) < A.near
@@ -404,7 +439,8 @@ export function createCombat({ trip, hud, sfx, prisoners, onDeath }) {
         }
         pose(x, dt)
       }
-      document.body.classList.toggle('combat', fighters().length > 0)
+      // The touch HIT button: in a fight, or with a prisoner on a bench in range of what you hold.
+      document.body.classList.toggle('combat', fighters().length > 0 || !!seatedTarget(camera, heldId))
       if (prompt) return prompt
 
       // First aid: hold E with a bandage / med kit selected.

@@ -1,5 +1,5 @@
 // What the game does with Boxity while it runs (all through bloxity.js): ad breaks pause and mute,
-// screens are reported for banners, rides are reported as rounds of play, portal emotes play on the
+// every screen is reported as gameplay (no banners), rides are reported as rounds of play, portal emotes play on the
 // avatar and reach the others, chat shows as bubbles over their heads, earned badges chime, and the
 // death card (hud/death.js) sits inside Boxity's death screen.
 import * as bloxity from './bloxity.js'
@@ -71,11 +71,12 @@ export function createPlatform({ sfx, hud, blackout, remotes, animator }) {
     get paused() {
       return paused
     },
-    // Per frame. riding: away from the lobby; panelOpen: a full-screen panel is up.
-    update({ riding, panelOpen }) {
+    // Per frame. riding: away from the lobby.
+    update({ riding }) {
       bloxity.setGameplay(riding)
-      // While dead, the death screen's own banners are up.
-      if (!death.active) bloxity.setAdScreen(panelOpen ? 'panel' : riding ? 'gameplay' : 'lobby')
+      // Always 'gameplay', so no banners (config.js AD_SCREENS). While dead, Boxity's death
+      // screen is in charge.
+      if (!death.active) bloxity.setAdScreen('gameplay')
       if (emoting && animator()?.emote.id !== emoting) {
         emoting = '' // moved, finished, or the avatar was rebuilt
         sendEmote('')

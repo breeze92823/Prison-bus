@@ -26,7 +26,7 @@ const O = WORKSHOP.origin
 const FOOD = ['water', 'soda', 'chips', 'chocolate', 'sandwich', 'bandage', 'medkit', 'jerrycan']
 const LOOT_W = CAMPS.loot.reduce((s, l) => s + l.w, 0)
 
-export function createCamps({ trip, hud, sfx, combat, hazards }) {
+export function createCamps({ trip, hud, sfx, combat, hazards, crew }) {
   let swingCool = 0
   let holdT = 0
   let holdKey = ''
@@ -81,9 +81,56 @@ export function createCamps({ trip, hud, sfx, combat, hazards }) {
     hud.toast(why ?? `The ${st.kind === 'camp' ? 'camp' : 'village'} bandits are coming for you! Fight back (F / click / HIT).`, 'bad')
   }
 
-  function search(st, spot) {
+  // All of a camp's bandits gone: the bounty (split in a team) and its territory made safe.
+  function checkCleared(st) {
     const s = stateOf(st)
-    s.looted.add(spot)
+    if (s.cleared || !s.bandits.every((b) => b.mode === 'gone')) return
+    s.cleared = true
+    s.alert = false
+    const shares = crew?.seed ? crew.shares : 1
+    const cash = Math.round(st.bounty / shares)
+    bounty.add(cash)
+    run.camps++
+    const n = hazards.clearTerritory(st.camp)
+    sfx.fixed()
+    hud.toast(`${st.kind === 'camp' ? 'Camp' : 'Village'} cleared! $${cash} bounty${shares > 1 ? ' (your share)' : ''}: collect it at any police station.${n ? ` The road nearby is safer (${n} hazard${n > 1 ? 's' : ''} gone).` : ''}`, 'good')
+  }
+  function down(b, mine) {
+    if (b.mode === 'down' || b.mode === 'gone') return
+    b.hp = 0
+    b.mode = 'down'
+    b.downT = 3.5
+    b.theirs = !mine // a teammate's: their Cash
+  }
+
+  // --- The team's camps (crew.js facts): cp:<camp>:b<bandit> / l<loot spot> --------------
+  crew?.on('cp:', (key, v, mine) => {
+    const [camp, what] = key.split(':')
+    const st = CAMP_LIST.find((x) => x.camp === Number(camp))
+    if (!st) return
+    const s = stateOf(st)
+    const i = Number(what.slice(1))
+    if (what[0] === 'l') {
+      const spot = st.layout.loot[i]
+      if (!spot) return
+      s.looted.add(spot)
+      if (mine) open(st, spot)
+    } else if (s.bandits[i] && !mine) {
+      if ([...liveCamps].some((e) => e.st === st)) down(s.bandits[i], false)
+      else {
+        s.bandits[i].mode = 'gone' // out of sight
+        checkCleared(st)
+      }
+    }
+  })
+
+  function search(st, spot) {
+    stateOf(st).looted.add(spot)
+    // In a team, what is inside goes to whoever the server saw first.
+    if (!crew?.claim(`cp:${st.camp}:l${st.layout.loot.indexOf(spot)}`)) open(st, spot)
+  }
+  // What was in the spot, to this player.
+  function open(st, spot) {
     let roll = Math.random() * LOOT_W
     let l = CAMPS.loot[CAMPS.loot.length - 1]
     for (const x of CAMPS.loot) if ((roll -= x.w) < 0) {
@@ -177,13 +224,14 @@ export function createCamps({ trip, hud, sfx, combat, hazards }) {
       if (!best) return false
       swingCool = ATTACKS.player.every
       const armed = heldId && !FOOD.includes(heldId)
+      if (best.b.mode === 'down') return false
       best.b.hp -= armed ? ATTACKS.player.weapon * weaponPower(heldId) : ATTACKS.player.fists
       best.b.hitT = Math.max(best.b.hitT, 0.5)
       sfx.punch(armed ? 1.2 : 0.8)
       alarm(best.e.st)
       if (best.b.hp <= 0) {
-        best.b.mode = 'down'
-        best.b.downT = 3.5
+        down(best.b, true)
+        crew?.world(`cp:${best.e.st.camp}:b${stateOf(best.e.st).bandits.indexOf(best.b)}`)
       }
       return true
     },
@@ -214,6 +262,7 @@ export function createCamps({ trip, hud, sfx, combat, hazards }) {
           if (b.mode === 'down') {
             if ((b.downT -= dt) <= 0) {
               b.mode = 'gone'
+              if (b.theirs) continue
               const cash = Math.round(B.loot[0] + Math.random() * (B.loot[1] - B.loot[0]))
               addCash(cash)
               hud.toast(`A bandit ran off, dropping $${cash}.`, 'good')
@@ -242,15 +291,7 @@ export function createCamps({ trip, hud, sfx, combat, hazards }) {
         // Everyone back at their posts with you gone: they stand down.
         if (s.alert && !inReach && s.bandits.every((b) => b.mode === 'post' || b.mode === 'gone')) s.alert = false
         if (s.alert && inReach) fighting = true
-        if (!s.cleared && s.bandits.every((b) => b.mode === 'gone')) {
-          s.cleared = true
-          s.alert = false
-          bounty.add(st.bounty)
-          run.camps++
-          const n = hazards.clearTerritory(st.camp)
-          sfx.fixed()
-          hud.toast(`${st.kind === 'camp' ? 'Camp' : 'Village'} cleared! $${st.bounty} bounty: collect it at any police station.${n ? ` The road nearby is safer (${n} hazard${n > 1 ? 's' : ''} gone).` : ''}`, 'good')
-        }
+        checkCleared(st)
         pose(e, s, time)
 
         // On foot: search the crates, barrels, wardrobes...

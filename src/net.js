@@ -13,7 +13,7 @@
 // Never throws and never blocks play: with no server (or an unreachable one) the game runs
 // unsaved and keeps trying to connect.
 import { Client } from '@colyseus/sdk'
-import { DEV_MODE, NET, SERVER_URL } from './config.js'
+import { CREW, DEV_MODE, NET, SERVER_URL } from './config.js'
 import { addPlaytime, claimFor, hydrate, snapshot } from './economy.js'
 import {
   authState,
@@ -268,7 +268,17 @@ export const hasServer = () => !!(SERVER_URL || canResolveServer())
 
 // The ?roomId= this page was opened with (Open Rooms Join / friend invite): tried on the first
 // connect only, then normal matchmaking.
-let launchRoom = launchRoomId()
+let launchRoom = savedRideRoom() || launchRoomId()
+// A reload on the way into a team ride goes back to the team's room (crew.js).
+function savedRideRoom() {
+  try {
+    return JSON.parse(sessionStorage.getItem(CREW.rejoinKey) || 'null')?.room || ''
+  } catch {
+    return ''
+  }
+}
+let roomRef = '' // the current room, as launchRoom takes it
+export const rideRoom = () => roomRef
 async function joinLaunchRoom(options) {
   const id = launchRoom
   launchRoom = ''
@@ -311,7 +321,8 @@ async function connect() {
     // Signed in or out while the join was in flight.
     if (identity().userId !== sentId) identityChanged()
     // relay~room lets an invited friend join this exact room through its pod's relay (bloxity.js locateRoom).
-    updateRoom(relay ? `${relay}~${room.roomId}` : room.roomId)
+    roomRef = relay ? `${relay}~${room.roomId}` : room.roomId
+    updateRoom(roomRef)
   } catch (err) {
     console.info(`[net] could not reach the server (retrying in ${retryIn}s); progress is not being saved`, err?.message ?? err)
     setTimeout(connect, retryIn * 1000)

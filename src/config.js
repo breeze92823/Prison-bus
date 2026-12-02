@@ -261,6 +261,18 @@ export const ECONOMY = {
 // `enemies` x prisoners' and bandits' health and hits. Hardcore unlocks after one won round
 // (any arrival at the prison) and has no revives: knocked out = the run is over; clearing it
 // wins `reward`. Quick Mode is bought once, for Cash or Wins (never premium currency).
+// The shared team ride (crew.js; backend rides.ts).
+export const CREW = {
+  poseHz: 12, // this player's feet are sent to the team this often
+  busHz: 15, // the bus's owner sends it this often
+  delay: 0.15, // s the followed bus is replayed behind the owner's snapshots
+  coast: 0.3, // s it carries on past the newest snapshot before it holds
+  stale: 3, // s without a pose and a teammate is no longer drawn
+  drawWithin: 130, // m
+  rejoinKey: 'prisonbus.ride', // sessionStorage: the ride to get back to after a reload
+  rejoinFor: 30, // s to get back into it
+}
+
 export const LOBBY_SETUP = {
   storageKey: 'prisonbus.run.v1',
   autostartKey: 'prisonbus.autostart', // sessionStorage: depart straight after a reload (the ride's mode id)
@@ -494,6 +506,7 @@ export const ATTACKS = {
   getUp: 8, // s down before he gets up again (if not re-locked)
   relockHold: 1.5,
   player: { fists: 14, weapon: 32, reach: 2.4, cone: 0.85, every: 0.45 }, // damage, m, rad half-angle, s between swings
+  seatedHit: 0.2, // agitation added by hitting an aggressive prisoner still on his bench
   mechanicFix: 0.25, // engine points per minute a Mechanic aboard puts back
 }
 // --- Road hazards (level/hazards.js; GAME_DESIGN.md section 7). routepath.js places them
@@ -688,13 +701,10 @@ export const SETTINGS = {
   background_transparency: { def: '0.9', type: 'number', min: 0.2, max: 1 }, // 0.9 = panels as designed
 }
 
-// Banners per kind of screen (docs "Ads"): only the lobby and full-screen panels show any.
-const SIDE_BANNER = { sizes: ['160x600', '300x250'] }
-export const AD_SCREENS = {
-  lobby: { slots: [{ position: 'middle-right', ...SIDE_BANNER }] },
-  panel: { slots: [{ position: 'middle-left', ...SIDE_BANNER }, { position: 'middle-right', ...SIDE_BANNER }] },
-  gameplay: {},
-}
+// No banners while the player plays (the user's decision): the game only ever reports the
+// 'gameplay' screen, lobby and panels included, and Boxity keeps gameplay ads off unless a
+// game asks for them with `show: true` (docs "Ads").
+export const AD_SCREENS = { gameplay: {} }
 
 // Boxity leaderboards. The game server reports the scores (backend src/reporting.ts).
 export const LEADERBOARDS = [

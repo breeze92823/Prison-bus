@@ -99,9 +99,28 @@ export function createTutorial(deps) {
     guide.clear()
   }
 
+  // A teammate did a task (crew.js facts).
+  deps.crew?.on('tut:', (task, v, mine) => {
+    if (!active || mine) return
+    if (task === 'weld' && !welded) {
+      welded = true
+      trip.setCage(100)
+      hud.toast('Your team welded the cage.', 'good')
+    } else if (task === 'fuel' && !fueled) {
+      welded = fueled = canTaken = true
+      cart.can.visible = false
+      trip.setCage(100)
+      trip.fuel.set(Infinity)
+      hud.toast('Your team fuelled the bus. Full!', 'good')
+      doneTimer = setTimeout(() => active && complete(), 1500)
+    }
+    refreshCard()
+  })
+
   // Weld + fuel done: the reward, the Axe, and the tutorial is over.
   function complete() {
     active = false
+    for (const id of ['wrench', 'welder']) grantTool(id) // whoever did the work, everyone keeps the tools
     if (!has('axe')) {
       grantTool('axe')
       hud.toast(`Got the ${TOOLS.axe.name}! Chop bandit roadblocks off the road with it.`, 'good')
@@ -196,6 +215,7 @@ export function createTutorial(deps) {
       // Fuel: the first can in the yard's tank, and the depot tops it off.
       if (welded && !fueled && trip.state === 'parked' && trip.fuel.gallons > 0.01) {
         fueled = true
+        deps.crew?.world('tut:fuel')
         setTimeout(() => {
           trip.fuel.set(Infinity)
           hud.toast('Nice pour! The depot tops off the rest of the tank. Full!', 'good')
@@ -225,6 +245,7 @@ export function createTutorial(deps) {
           if (held !== 'welder') return { text: has('welder') ? 'Select the Welder (hotbar) to weld' : 'Get the Welder from the tool cart', progress: null }
           return holdPrompt(dt, 'weld', 'Weld Cage', T.weldHold, holding, () => {
             welded = true
+            deps.crew?.world('tut:weld')
             trip.setCage(100)
             sfx.fixed()
             hud.toast('Cage welded! The Welder fixes it after crashes and fights too.', 'good')

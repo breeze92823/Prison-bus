@@ -359,7 +359,7 @@ export async function showRewardedAd(placement) {
   }
 }
 let adScreen = ''
-// Which of the game's screens is showing, so Boxity can put banners round it.
+// Which of the game's screens is showing: Boxity decides its banners from this.
 export function setAdScreen(type) {
   if (type === adScreen) return
   adScreen = type
@@ -370,6 +370,7 @@ export function setAdScreen(type) {
 // The portal's ads + countdown around the game's own death card. Outside Boxity (or if the SDK
 // can't) the player may respawn at once.
 export function openDeathScreen() {
+  adScreen = '' // the death screen takes over: report ours again once it is gone
   const handle = call((S) => S.deathScreen?.show?.())
   return {
     onCountdown(fn) {

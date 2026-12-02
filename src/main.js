@@ -1,9 +1,11 @@
 import { ACESFilmicToneMapping, Clock, Group, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from 'three'
 import { CAMERA, CLOCK, COARSE_POINTER, FOG, HEALTH, LOBBY_SETUP, PHYSICS, REPAIR, RENDER, TRIP, WORKSHOP } from './config.js'
 import * as bloxity from './bloxity.js'
-import { initNet, net, onLeaderboard, saveNow, sendPose, sendStatus, syncAvatar } from './net.js'
+import { initNet, net, onLeaderboard, roster, saveNow, sendPose, sendStatus, syncAvatar } from './net.js'
 import { createPlatform } from './platform.js'
 import { createRemotePlayers } from './remotePlayers.js'
+import { createCrew } from './crew.js'
+import { createCrewView } from './level/crewview.js'
 import { inputState, install as installInput, isKeyDown, onKey } from './input.js'
 import { installTouch } from './touch.js'
 import { createPlayerBody, interpolate as interpolatePlayer, player, resetPlayer, respawn } from './player.js'
@@ -42,6 +44,7 @@ import { PAD_HALF, PAD_X, PAD_Z } from './lobby/pads.js'
 import { createReport } from './hud/report.js'
 import { createPrisoners } from './level/prisoners.js'
 import { createCombat } from './level/combat.js'
+import { createViewModel } from './level/viewmodel.js'
 import { createHazards } from './level/hazards.js'
 import { createCamps } from './level/camps.js'
 import { hasUpgrade } from './level/upgrades.js'
@@ -70,6 +73,8 @@ let lobbySetup = null // the Create Lobby panel a bus pad opens (hud/lobbysetup.
 let setupPad = -1 // the pad it was opened from
 let team = null // the team pads (team.js): who hosts and joins which bus
 let teamCard = null // the JOIN / team card (hud/teamcard.js)
+// The team's shared ride (crew.js): one bus, teammates drawn by level/crewview.js.
+const crew = createCrew({ toast: (text, kind) => hud?.toast(text, kind) })
 let prisoners = null
 let combat = null
 let hazards = null
@@ -167,7 +172,7 @@ bloxity.loadingStep('Building the yard')
 const beforeLobby = new Set(scene.children)
 // The team pads (team.js, the game server's pads.ts): the first player on a pad hosts it (the
 // Create Lobby panel), others join from the team card; when it leaves, everyone in the team rides
-// the host's mode. (Each of them still drives their own bus for now: the shared bus comes later.)
+// the host's mode, in one shared bus (crew.js).
 team = createTeam({
   toast: (text, kind) => hud?.toast(text, kind),
   onHost(i) {
@@ -180,7 +185,8 @@ team = createTeam({
   // load), then departs straight away in that mode (LOBBY_SETUP.autostartKey).
   onDepart(ride) {
     setRideMode(ride.mode)
-    if (ride.members.length > 1) hud?.toast(`Your team of ${ride.members.length} is off! For now each of you drives your own bus.`, 'good')
+    crew.start(ride.members.length > 1 ? ride.team : '', ride.members.length)
+    if (ride.members.length > 1) hud?.toast(`Your team of ${ride.members.length} is off, all in one bus!`, 'good')
     fade.style.opacity = '1'
     if (needsReload()) {
       saveSetup()
@@ -191,6 +197,7 @@ team = createTeam({
         // No session storage: they land in the lobby and step on a pad again.
       }
       setTimeout(() => {
+        crew.park() // our place in the team's ride, for after the reload
         keepForReload() // guests have no server save to come back to
         location.reload()
       }, 900)
@@ -227,6 +234,7 @@ const cutscene = createCutscene({
   name: () => bloxity.displayName(),
   onEnd() {
     syncYawToPlayer()
+    if (repair.done) return // the team finished it during the intro
     repair.setActive(true)
     hud.toast('Fix the bus! Grab the wrench from the tool cart, then fit the tyres.')
   },
@@ -234,6 +242,7 @@ const cutscene = createCutscene({
 let tutorial = null
 const repair = createRepair(scene, workshop, {
   sfx,
+  crew,
   get hud() {
     return hud
   },
@@ -248,6 +257,7 @@ const repair = createRepair(scene, workshop, {
     repair.hideParts()
     repair.setActive(false)
     tutorial.start()
+    crew.replay('tut:') // a teammate may be ahead
   },
   canBoard: () => trip.state === 'parked' && !trip.pinned && !trip.aboard, // still outside the bus
 
@@ -275,8 +285,19 @@ const trip = createTrip(workshop, rideBus, {
   sfx,
   grip: () => weather?.grip() ?? 1, // weather.js: a slick road
   canAccept: () => tutorial?.canAccept(), // the depot tutorial: weld + fuel before the order
+  crew,
+  // The teammate at the wheel drove off while this player was still on the depot job.
+  onTeamDrive() {
+    cutscene.skip()
+    repair.finish()
+    repair.hideParts()
+    repair.setActive(false)
+    trip.show()
+    tutorial.finish()
+  },
   onCheckpoint: (z) => prisoners?.payTo(z), // each prisoner's per-mile pay
   onDeliver: () => prisoners?.deliver(), // and their delivery bonuses
+  earn: (cash) => prisoners?.earn(cash), // checkpoint pay (a team's goes into its pot)
   onKnock: (v) => combat?.knock(v), // prisoners get agitated by crashes
   get hud() {
     return hud
@@ -294,7 +315,7 @@ const trip = createTrip(workshop, rideBus, {
   // At the prison gate: score the trip, pay it, show the results card; then home.
   onArrive() {
     platform.death.cancel() // arrived while the death card was up: settle it first
-    const result = score({ delivered: prisoners.roster.length, condition: trip.condition, hours: (gameClock.day - 1) * 24 + gameClock.hours })
+    const result = score({ delivered: prisoners.roster.length, shares: prisoners.shares, condition: trip.condition, hours: (gameClock.day - 1) * 24 + gameClock.hours })
     payOut(result)
     claimReward('round-won', [], 0) // unlocks Hardcore (runsetup.js)
     const mode = runMode()
@@ -324,6 +345,8 @@ function setWorld(next) {
   if (inLobby) lighting.setHaze(null, 0) // the road's area haze stays on the road
   if (inLobby) lighting.clearClock() // the lobby is always in daylight
   if (inLobby) {
+    crew.leave()
+    crewView?.clear()
     team?.landed() // back from a ride: on no pad, in no team
     setRideMode(null) // a team ride's mode was the host's; the panel shows this player's own again
   }
@@ -350,6 +373,7 @@ function enterWorkshop() {
   repair.reset()
   route.prewarm(WORKSHOP.bus.z) // the yard end of the road, while the teleport is still dark
   cutscene.start()
+  crew.enter() // what teammates who got here first have already done
 }
 // Respawn: in the workshop it takes the player back to the lobby (rounds come later).
 function respawnAny() {
@@ -384,6 +408,14 @@ let generation = 0
 let avatarReady = false
 const held = makeHeldItem(scene)
 const remotes = createRemotePlayers(scene) // the others in the lobby
+const crewView = createCrewView(scene, { crew, trip, roster, toast: (text, kind) => hud?.toast(text, kind) })
+// Chat bubbles go over whoever is drawn, in the lobby or on the ride.
+const drawnPlayers = {
+  say(message) {
+    remotes.say(message)
+    crewView.say(message)
+  },
+}
 
 function setAvatar(next) {
   disposeAnimator(animator)
@@ -490,7 +522,7 @@ hud = createHud({
 bloxity.onReservedAreas((areas) => hud.setReserved(areas))
 // Ads, emotes, chat, badges, gameplay reporting and the death card (platform.js). Made before the
 // panels below, so while dead its keys come first.
-const platform = createPlatform({ sfx, hud: () => hud, blackout, remotes, animator: () => animator })
+const platform = createPlatform({ sfx, hud: () => hud, blackout, remotes: drawnPlayers, animator: () => animator })
 onEconomy(() => {
   for (const b of lobby.boards) b.refresh()
 })
@@ -552,7 +584,7 @@ function teamView() {
 const stops = createStops({ trip, hud, sfx, hunger: { get value() { return hunger.value }, set: (v) => hunger.set(v) }, menu, tutorialActive: () => tutorial.active, onPolice: (st) => prisoners.atDoors(st), policeWaiting: (st) => prisoners.waitingAt(st) })
 // Police stations: Criminal Reports, prisoners seated in the bus, their pay (prisoners.js).
 const report = createReport({ sfx })
-prisoners = createPrisoners({ trip, hud, sfx, report })
+prisoners = createPrisoners({ trip, hud, sfx, report, crew })
 prisoners.setStops(STATION_LIST)
 // Prisoner attacks, health and fighting back (combat.js). Dying: a blackout, a hospital
 // bill, the attacker is taken back into custody (his pay is lost), and you and the bus
@@ -613,21 +645,37 @@ combat = createCombat({
   },
 })
 // Road hazards: spike strips, flats, bandit roadblocks, thieves (hazards.js).
-hazards = createHazards({ trip, hud, sfx, menu, combat, prisoners })
+hazards = createHazards({ trip, hud, sfx, menu, combat, prisoners, crew })
 // Bandit camps and villages off the road: guards, loot, bounties (camps.js).
-camps = createCamps({ trip, hud, sfx, combat, hazards })
+camps = createCamps({ trip, hud, sfx, combat, hazards, crew })
 // Weather on the road: rain, storms, fog, snow, dust (weather.js).
 weather = createWeather({ scene, lighting, hud, sfx, trip })
 // Dust, spray, exhaust, pothole grit and sparks round the driven bus (busfx.js).
 const busFx = createBusFx(scene, trip, { weather: () => weather })
-// A swing hits a bandit if one is in front of you, else a loose prisoner (or air).
-const swing = () => where === 'workshop' && !cutscene.active && !hud.isOpen() && (hazards.swing(camera, heldId) || camps.swing(camera, heldId) || combat.swing(camera, heldId))
-// A left click with the cursor captured swings (the first click only captures it).
+// The tool in your hand on a ride (first person), swung with every hit.
+const viewModel = createViewModel(scene, camera)
+// A swing hits a bandit if one is in front of you, else a prisoner (or air).
+const swing = () => {
+  if (where !== 'workshop' || cutscene.active || hud.isOpen() || platform.paused || platform.death.active) return
+  viewModel.swing()
+  if (!hazards.swing(camera, heldId) && !camps.swing(camera, heldId)) combat.swing(camera, heldId)
+}
+// A left click swings. With the cursor captured at once; without it (the first click, or where
+// the lock is refused) on release, if the mouse did not drag the view round.
+let clickFrom = null
 renderer.domElement.addEventListener('pointerdown', (e) => {
-  if (e.button === 0 && e.pointerType === 'mouse' && document.pointerLockElement === renderer.domElement) swing()
+  if (e.button !== 0 || e.pointerType !== 'mouse') return
+  if (document.pointerLockElement === renderer.domElement) swing()
+  else clickFrom = { x: e.clientX, y: e.clientY }
+})
+window.addEventListener('pointerup', (e) => {
+  if (e.button !== 0 || !clickFrom) return
+  const still = Math.hypot(e.clientX - clickFrom.x, e.clientY - clickFrom.y) < 6
+  clickFrom = null
+  if (still && !document.pointerLockElement) swing()
 }) // hunger is made just below
 // The depot tutorial's second half (tutorial.js): weld, fuel.
-tutorial = createTutorial({ scene, workshop, trip, ride: rideBus, cart: repair.cart, sfx, hud, held: () => heldId, selectTool: (id) => hud.selectItem(id) })
+tutorial = createTutorial({ crew, scene, workshop, trip, ride: rideBus, cart: repair.cart, sfx, hud, held: () => heldId, selectTool: (id) => hud.selectItem(id) })
 // Hunger drains on the road; fainting at the wheel gets you up (the bus brakes to a stop).
 const hunger = createHunger({
   hud,
@@ -701,6 +749,7 @@ renderer.setAnimationLoop(() => {
   if (platform.paused) return postfx.render() // a Boxity ad break
   routeDebug?.frameStart()
 
+  crew.wire()
   stepPhysics(dt)
   interpolatePlayer()
 
@@ -759,6 +808,12 @@ renderer.setAnimationLoop(() => {
     workshop.dust.visible = !seated // motes in the cab camera would fill the screen
     busFx.update(dt, elapsed)
     updateParticles(elapsed)
+    // The team: send our feet (and the bus, if we drive it), draw theirs.
+    crew.update(
+      () => trip.snapshot(),
+      () => crewView.feet({ hide: cutscene.active || platform.death.active, ready: !tutorial.active && (trip.state === 'parked' || trip.state === 'order') }),
+    )
+    crewView.update(dt, camera.position)
   }
   const wantHeld = where === 'workshop' && (cutscene.active || repair.carrying || seated) ? null : heldId
   if (wantHeld !== heldShown) {
@@ -766,6 +821,7 @@ renderer.setAnimationLoop(() => {
     held.set(wantHeld)
   }
   held.update(playerGroup, dt)
+  viewModel.update(dt, where === 'workshop' && !cutscene.active && !repair.carrying && !trip.seated && !platform.death.active ? heldId : null)
   sendStatus(where !== 'lobby', heldId)
   teamCard.show(teamView())
   // The day/night cycle runs on the road (not in the intro): the sun follows the clock.
@@ -824,7 +880,7 @@ renderer.setAnimationLoop(() => {
     hud.setFps(showFps, `${quality.fps.toFixed(0)} fps · ${quality.mode === 'Auto' ? 'Auto ' : ''}${c.name} ${Math.round(c.scale * 100)}%`)
   }
 
-  platform.update({ riding: where !== 'lobby', panelOpen: hud.isOpen() || !!lobbySetup?.isOpen || !!menu?.isOpen || report.isOpen || !!roadMap?.open })
+  platform.update({ riding: where !== 'lobby' })
   postfx.render()
   routeDebug?.update(raw)
 
@@ -862,7 +918,7 @@ if (import.meta.env.DEV) {
     route.prewarm(trip.focusZ)
   }
   window.__game = {
-    player, scene, renderer, camera, postfx, quality, economy, bodies: bodyCount, toggleMode, teleport, hud, lobby, workshop, cutscene, repair, trip, route, enterWorkshop, setWorld, devDrive, hunger, stations, stationList: STATION_LIST, fuelStations: FUEL_STATIONS, sideRoads: SIDE_ROADS, get roadMap() { return roadMap }, get prisoners() { return prisoners }, get combat() { return combat }, get hazards() { return hazards }, hazardList: HAZARD_LIST, get camps() { return camps }, campList: CAMP_LIST, get weather() { return weather }, get finale() { return finaleCard }, run, origin, gameClock, net, remotes, platform,
+    player, scene, renderer, camera, postfx, quality, economy, bodies: bodyCount, toggleMode, teleport, hud, lobby, workshop, cutscene, repair, trip, route, enterWorkshop, setWorld, devDrive, hunger, stations, stationList: STATION_LIST, fuelStations: FUEL_STATIONS, sideRoads: SIDE_ROADS, get roadMap() { return roadMap }, get prisoners() { return prisoners }, get combat() { return combat }, get hazards() { return hazards }, hazardList: HAZARD_LIST, get camps() { return camps }, campList: CAMP_LIST, get weather() { return weather }, get finale() { return finaleCard }, run, origin, gameClock, net, remotes, crew, crewView, platform,
     // Dev: the player's feet in station i's frame { a, c, y } (y above the lot).
     lotPos(i = 0) {
       const st = typeof i === 'object' ? i : STATION_LIST[i] // an index into every stop, or a stop

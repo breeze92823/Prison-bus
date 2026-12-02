@@ -281,16 +281,21 @@ export function createRepair(scene, workshop, deps) {
 
   // Carried in front of the (first-person) camera: the engine in both arms, a tyre
   // rolled along at your right side, edge-on so it does not block the view.
-  function carryPose(p, facing) {
+  function carryPose(p, facing, x = local.x, z = local.z) {
     const fx = Math.sin(facing)
     const fz = Math.cos(facing)
     const side = p.kind === 'tyre' ? 0.95 : 0
     const ahead = p.kind === 'tyre' ? 0.95 : 0.72
-    p.mesh.position.set(local.x + fx * ahead - fz * side, p.kind === 'tyre' ? BUS.wheel.r + 0.02 : 0.72, local.z + fz * ahead + fx * side)
+    p.mesh.position.set(x + fx * ahead - fz * side, p.kind === 'tyre' ? BUS.wheel.r + 0.02 : 0.72, z + fz * ahead + fx * side)
     p.mesh.rotation.set(0, facing, 0)
   }
 
+  // A teammate's part follows them round the yard.
   function pick(p) {
+    if (deps.crew?.claim(`carry:${p.id}`, p.id)) return // ours once the server says so
+    lift(p)
+  }
+  function lift(p) {
     p.state = 'carried'
     carried = p
     sfx.pickup()
@@ -306,20 +311,34 @@ export function createRepair(scene, workshop, deps) {
     guide.poke()
     refreshCard()
   }
+  // There it is: the engine comes out beside pile i.
+  function reveal(i) {
+    if (engine.state !== 'hidden') return
+    const p = SY.piles[i]
+    engine.state = 'rest'
+    engine.x = p.x - p.r * 0.6
+    engine.z = p.z - p.r * 0.6
+    engine.mesh.visible = true
+    engine.mesh.position.set(engine.x, engine.y, engine.z)
+    engine.mesh.rotation.set(0, 0.4, 0)
+    sfx.fixed()
+    deps.hud?.toast('Found the engine!', 'good')
+    refreshCard()
+  }
   function search(i) {
+    if (deps.crew?.claim(`search:${i}`)) return
+    searchedBy(i, true)
+  }
+  // Pile i was searched; mine: by this player, who gets whatever is in it.
+  function searchedBy(i, mine) {
+    if (searched.includes(i)) return
     searched.push(i)
     const p = SY.piles[i]
     puff.fire(O.x + p.x, 1.0, O.z + p.z)
     if (searched.length >= SY.engineIn && engine.state === 'hidden') {
-      // There it is: the engine comes out beside the pile.
-      engine.state = 'rest'
-      engine.x = p.x - p.r * 0.6
-      engine.z = p.z - p.r * 0.6
-      engine.mesh.visible = true
-      engine.mesh.position.set(engine.x, engine.y, engine.z)
-      engine.mesh.rotation.set(0, 0.4, 0)
-      sfx.fixed()
-      deps.hud?.toast('Found the engine!', 'good')
+      if (!deps.crew?.claim('engineAt', i)) reveal(i)
+    } else if (!mine) {
+      // A teammate's find is theirs.
     } else if (searched.length % 2 === 1) {
       addCash(SY.scrapCash)
       sfx.buy()
@@ -333,7 +352,12 @@ export function createRepair(scene, workshop, deps) {
   }
   function fit(s) {
     const p = carried
-    carried = null
+    deps.crew?.world(`fit:${slots.indexOf(s)}`, p.id, true)
+    deps.crew?.world(`carry:${p.id}`, '')
+    place(s, p)
+  }
+  function place(s, p) {
+    if (carried === p) carried = null
     s.fitted = true
     s.ghost.visible = false
     p.state = 'fitted'
@@ -354,6 +378,35 @@ export function createRepair(scene, workshop, deps) {
     refreshCard()
   }
 
+  // --- The team's job (crew.js facts) ----------------------------------------
+  const partById = (id) => parts.find((p) => p.id === id)
+  deps.crew?.on('carry:', (id, v, mine, by) => {
+    const p = partById(id)
+    if (!p || p.state === 'fitted') return
+    if (v === '') {
+      if (p.state !== 'held' || p.holder !== by) return
+      // Dropped: back where it came from.
+      p.state = 'rest'
+      p.mesh.position.set(p.x, p.y, p.z)
+      p.mesh.rotation.set(0, 0, 0)
+    } else if (!mine) {
+      if (carried === p) carried = null
+      p.state = 'held'
+      p.holder = by
+    } else if (carried && carried !== p) deps.crew.world(`carry:${id}`, '') // one at a time
+    else if (!carried) lift(p)
+    refreshCard()
+  })
+  deps.crew?.on('fit:', (n, id) => {
+    const s = slots[Number(n)]
+    const p = partById(id)
+    if (!s || !p) return
+    if (!s.fitted) place(s, p)
+    else if (p.state !== 'fitted') p.state = 'fitted'
+  })
+  deps.crew?.on('search:', (i, v, mine) => SY.piles[Number(i)] && searchedBy(Number(i), mine))
+  deps.crew?.on('engineAt', (rest, i) => SY.piles[i] && reveal(i))
+
   function reset() {
     carried = null
     done = false
@@ -368,6 +421,7 @@ export function createRepair(scene, workshop, deps) {
         continue
       }
       p.state = 'rest'
+      p.holder = ''
       p.mesh.visible = true
       p.x = p.home.x
       p.z = p.home.z
@@ -387,6 +441,14 @@ export function createRepair(scene, workshop, deps) {
   reset()
 
   return {
+    // Teammates' carried parts follow their feet (yard coordinates).
+    updateHeld() {
+      for (const p of parts) {
+        if (p.state !== 'held') continue
+        const at = deps.crew.pose(p.holder)
+        if (at && at.f === 0) carryPose(p, at.yaw, at.x, at.z)
+      }
+    },
     get carrying() {
       return !!carried
     },
@@ -438,6 +500,7 @@ export function createRepair(scene, workshop, deps) {
         }
       }
       if (carried) carryPose(carried, facing)
+      if (deps.crew?.active) this.updateHeld()
 
       // Ghosts pulse; the ones matching what you carry glow brighter.
       const pulse = 0.5 + 0.5 * Math.sin(time * 4)

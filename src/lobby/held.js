@@ -55,6 +55,9 @@ function copyOf(id) {
   return templates.get(id)?.clone() ?? null
 }
 
+// A fresh copy of a weapon (null for anything else): the first-person view (level/viewmodel.js).
+export const handModel = copyOf
+
 export function makeHeldItem(scene) {
   const holder = new Group()
   holder.scale.setScalar(1.35) // reads better from the chase camera

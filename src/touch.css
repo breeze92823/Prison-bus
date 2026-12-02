@@ -150,7 +150,7 @@
   height: var(--side);
 }
 
-/* HIT: only while a prisoner is loose (combat.js sets body.combat), over the jump button. */
+/* HIT: only in a fight or with a prisoner in range (combat.js sets body.combat), over the jump button. */
 .touch-btn.attack {
   display: none;
   top: 0;
