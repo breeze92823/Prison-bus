@@ -31,6 +31,7 @@ import { campState } from './campprops.js'
 import { hasUpgrade, upgrade } from './upgrades.js'
 import { run } from './runstats.js'
 import { weaponPower } from '../perks.js'
+import { enemyScale } from '../runsetup.js'
 
 const H = HAZARDS
 const B = H.bandit
@@ -64,7 +65,7 @@ export function createHazards({ trip, hud, sfx, menu, combat, prisoners }) {
     if (!s.bandits) {
       s.bandits = e.bandits.map((b) => {
         const p = e.across(b.home.u, b.home.dz)
-        return { x: p.x, z: e.h.z + p.z, hp: B.hp * (e.h.danger ?? 1), mode: 'idle', hitT: 0, downT: 0, walk: 0, face: Math.PI, home: b.home }
+        return { x: p.x, z: e.h.z + p.z, hp: B.hp * (e.h.danger ?? 1) * enemyScale(), mode: 'idle', hitT: 0, downT: 0, walk: 0, face: Math.PI, home: b.home }
       })
     }
     return s.bandits
@@ -383,7 +384,7 @@ export function createHazards({ trip, hud, sfx, menu, combat, prisoners }) {
             const d = stepToward(b, you.x, you.z, dt, 1.0)
             if (d < B.reach && b.hitT <= 0) {
               b.hitT = B.hitEvery
-              combat.damage(Math.round(B.damage * (e.h.danger ?? 1)))
+              combat.damage(Math.round(B.damage * (e.h.danger ?? 1) * enemyScale()))
               sfx.punch(0.9)
             }
           } else {

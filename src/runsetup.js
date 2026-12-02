@@ -3,7 +3,7 @@
 // was built at load is `builtFor` (config.js RUN + NG_LEVEL), so a choice that needs another
 // road (a different chapter, Quick Mode's half road) reloads the page on departure.
 import { FINALE, LOBBY_SETUP, NG_LEVEL, RUN } from './config.js'
-import { claimed, owns } from './economy.js'
+import { claimed, onReload, owns } from './economy.js'
 
 const S = LOBBY_SETUP
 
@@ -16,6 +16,8 @@ export const enemyScale = () => runMode().enemies
 export const needsReload = () => setup.chapter !== builtFor.chapter || runMode().road !== builtFor.road
 
 export function saveSetup() {
+  RUN.chapter = setup.chapter
+  RUN.want = setup.mode
   try {
     localStorage.setItem(S.storageKey, JSON.stringify(setup))
   } catch {
@@ -38,6 +40,15 @@ export function modeUnlocked(id) {
   const m = S.modes[id]
   return !m?.buy || owns(m.buy)
 }
+
+// The server's save arrived (or the account changed): bring back the stored chapter and mode
+// as far as that save has them unlocked; no stored chapter = the latest one.
+onReload(() => {
+  let latest = 1
+  while (latest < chapterCount() && chapterUnlocked(latest + 1)) latest++
+  setup.chapter = Math.min(RUN.chapter || latest, latest)
+  setup.mode = modeUnlocked(RUN.want) ? RUN.want : 'normal'
+})
 
 // New Game+ moves the saved chapter on with it.
 export function setChapter(n) {

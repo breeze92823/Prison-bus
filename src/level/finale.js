@@ -5,6 +5,7 @@ import { FINALE, NG_LEVEL } from '../config.js'
 import { addRideBonus, claimReward } from '../economy.js'
 import { run } from './runstats.js'
 import { passBonus } from '../perks.js'
+import { setChapter } from '../runsetup.js'
 
 const S = FINALE.stars
 
@@ -56,6 +57,7 @@ export function payOut(result) {
 export function nextRoute() {
   if (NG_LEVEL >= FINALE.ng.max) return false
   claimReward(`route-${NG_LEVEL + 2}`, [], 0)
+  setChapter(NG_LEVEL + 2) // the Create Lobby panel's chapter moves on with it
   return true
 }
 export const ROUTE = NG_LEVEL + 1

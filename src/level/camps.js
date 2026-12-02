@@ -19,6 +19,7 @@ import { campState, floorAt, liveCamps } from './campprops.js'
 import { bounty } from './bounty.js'
 import { run } from './runstats.js'
 import { weaponPower } from '../perks.js'
+import { enemyScale } from '../runsetup.js'
 
 const B = HAZARDS.bandit
 const O = WORKSHOP.origin
@@ -44,7 +45,7 @@ export function createCamps({ trip, hud, sfx, combat, hazards }) {
         looted: new Set(),
         bandits: Array.from({ length: st.bandits }, (_, i) => {
           const p = posts[i % posts.length]
-          return { a: p.a, c: p.c, post: p, hp: B.hp * areaNum(st.z, 'danger'), max: B.hp * areaNum(st.z, 'danger'), mode: 'post', hitT: 0, downT: 0, walk: 0, face: Math.PI / 2 }
+          return { a: p.a, c: p.c, post: p, hp: B.hp * areaNum(st.z, 'danger') * enemyScale(), max: B.hp * areaNum(st.z, 'danger') * enemyScale(), mode: 'post', hitT: 0, downT: 0, walk: 0, face: Math.PI / 2 }
         }),
       }
       campState.set(st.camp, s)
@@ -227,7 +228,7 @@ export function createCamps({ trip, hud, sfx, combat, hazards }) {
             const d = step(b, L.a, L.c, dt, 1.0)
             if (d < B.reach && b.hitT <= 0) {
               b.hitT = B.hitEvery
-              combat.damage(Math.round(B.damage * areaNum(st.z, 'danger')))
+              combat.damage(Math.round(B.damage * areaNum(st.z, 'danger') * enemyScale()))
               sfx.punch(0.9)
             }
           } else if (b.mode !== 'post') {

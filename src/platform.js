@@ -43,7 +43,7 @@ export function createPlatform({ sfx, hud, blackout, remotes, animator }) {
     else if (!death.active && !paused) requestLock()
   })
 
-  // --- Emotes (first person: the others see it, in the lobby) ------------------------
+  // --- Emotes (seen on your avatar in the lobby, and by the others) -------------------
   let emoting = ''
   let told = false
   bloxity.onEmote((id) => {

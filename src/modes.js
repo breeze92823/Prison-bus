@@ -2,7 +2,7 @@
 //   'character' - third-person: the chase camera orbits the visible avatar.
 //   'player'    - first-person: the camera is the player's eyes, the avatar is
 //                 hidden and the body always faces where the camera looks.
-// V toggles; wheeling all the way in / back out switches too (camera.js).
+// main.js setWorld picks the mode: character in the lobby, player on a ride.
 import { MODES, START_MODE } from './config.js'
 
 let mode = START_MODE

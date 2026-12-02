@@ -1,10 +1,11 @@
-import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Matrix4, Mesh, Object3D, Color } from 'three'
-import { FOG, ROADSIDE, STREAM, TERRAIN, TRIP } from '../config.js'
-import { bankAt, centerX, chunkCount, chunkIndex, chunkRand, chunkStart, featuresIn, landY, lotZone, roadEnd, sideZone, roadSurfaceY, roadY } from './routepath.js'
+import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Matrix4, Mesh, Object3D, Color, Quaternion, Vector3 } from 'three'
+import { FOG, POTHOLES, ROADSIDE, STREAM, TERRAIN, TRIP } from '../config.js'
+import { bankAt, centerX, chunkCount, chunkIndex, chunkRand, chunkStart, featuresIn, landY, lotZone, potholesIn, roadEnd, sideZone, roadSurfaceY, roadY } from './routepath.js'
 import { PROP_BUILDERS } from './routeprops.js'
 import { railAt } from './roadplan.js'
 import { areaNum, areaPlant, areaRGB } from './areas.js'
 import { createRoadside } from './roadside.js'
+import { clearObstacles, setObstacles } from './obstacles.js'
 
 // Chunk streaming: the road is cut into STREAM.chunk-metre chunks and only a
 // window around the focus (the bus, or the player on foot) is live. A fixed pool
@@ -31,6 +32,7 @@ const ROWS = C / STEP + 1
 const POST_GAP = 8
 const POSTS = (C / POST_GAP) * 2 // per slot, both sides
 const TREES = STREAM.treesPerChunk
+const HOLES = POTHOLES.max
 const LAND_Z0 = 300 // route z where the land starts (the workshop's own grass square ends there)
 const LAND_STEP = TERRAIN.rowStep
 const LAND_ROWS = C / LAND_STEP + 1
@@ -116,8 +118,12 @@ export function createStreamer(root, shared, preset) {
   const plants = [trunks, ...plantMesh]
   // Lane paint, reflector posts, signs, utility poles, fences (roadside.js).
   const side = createRoadside(near, inst, SLOTS)
-  const instanced = [posts, ...plants, ...side.instanced]
-  const PER = [POSTS, ...plants.map(() => TREES), ...side.per] // instances per slot, same order
+  // Pothole decals (routepath.js potholesIn), lying on the road surface.
+  const holes = inst(shared.potholeGeo, shared.potholeMat, HOLES, false)
+  holes.receiveShadow = true
+  holes.renderOrder = 1
+  const instanced = [posts, holes, ...plants, ...side.instanced]
+  const PER = [POSTS, HOLES, ...plants.map(() => TREES), ...side.per] // instances per slot, same order
 
   // Land: a LAND_ROWS x NC height grid per slot (vertex-coloured grass, UVs in metres).
   const landGeo = new BufferGeometry()
@@ -334,6 +340,37 @@ export function createStreamer(root, shared, preset) {
     posts.instanceMatrix.needsUpdate = true
   }
 
+  // Potholes: one decal per hole, tilted to the road's grade and bank there.
+  const UP = new Vector3(0, 1, 0)
+  const nrm = new Vector3()
+  const qTilt = new Quaternion()
+  const qSpin = new Quaternion()
+  function fillHoles(slot, i) {
+    const z0 = nearZ()
+    const at = slot.index * HOLES
+    const list = potholesIn(i)
+    let n = 0
+    for (const h of list) {
+      if (n >= HOLES) break
+      const g = (roadY(h.z + 1) - roadY(h.z - 1)) / 2
+      const bank = bankAt(h.z)
+      const dx = slope(h.z)
+      const len = Math.hypot(dx, 1)
+      // Up the slope: the climb along the road plus the bank across it (as fillRoad).
+      nrm.set(-((g * dx) / len + bank / len), 1, -(g / len - (bank * dx) / len)).normalize()
+      qTilt.setFromUnitVectors(UP, nrm)
+      qSpin.setFromAxisAngle(UP, h.rot)
+      e.quaternion.copy(qTilt).multiply(qSpin)
+      e.position.set(h.x, roadSurfaceY(h.z, h.u) + 0.035, h.z - z0)
+      e.scale.setScalar(h.r / shared.holeIn)
+      e.updateMatrix()
+      holes.setMatrixAt(at + n++, e.matrix)
+    }
+    for (; n < HOLES; n++) holes.setMatrixAt(at + n, PARKED)
+    holes.instanceMatrix.needsUpdate = true
+    e.quaternion.identity()
+  }
+
   // Plants: TREES random draws per chunk (always the same for a chunk; every draw
   // takes the same randoms whether it grows or not, so the stream never shifts).
   // The area decides how many grow (density), how far out (spread) and what
@@ -349,6 +386,9 @@ export function createStreamer(root, shared, preset) {
     { s0: 0.5, s1: 1.6, near: 2, trunk: false }, // rock
   ]
   const count = [0, 0, 0, 0, 0, 0]
+  // Collision radius per unit scale, PLANT_KINDS order (bushes: none, the bus flattens them).
+  const SOLID_R = [0.5, 0.5, 0.35, 0.45, 0, 0.95]
+  const solid = []
   const RCOL = [0, 0, 0]
   function fillTrees(slot, i) {
     const rand = chunkRand(i, 1)
@@ -358,6 +398,7 @@ export function createStreamer(root, shared, preset) {
     const show = Math.round(TREES * thin)
     let nT = 0
     count.fill(0)
+    solid.length = 0
     for (let k = 0; k < TREES; k++) {
       const z = cs + rand() * C
       const side = rand() < 0.5 ? -1 : 1
@@ -369,13 +410,17 @@ export function createStreamer(root, shared, preset) {
       const hue = rand()
       const light = rand()
       const keep = rand()
-      if (k >= show || z < TREE_Z0 || z > TREE_Z1) continue
+      if (z < TREE_Z0 || z > TREE_Z1) continue
       if (keep > areaNum(z, 'density')) continue
       const kind = areaPlant(z, r1, r2)
       const K = KIND[kind]
       const off = TRIP.rail + (4 - K.near) * RK + Math.pow(rOff, 1.6) * 70 * areaNum(z, 'spread')
       const tx = centerX(z) + side * off
       if (lotZone(tx, z, 10) || sideZone(tx, z, 9)) continue // nothing grows on a fuel station's lot or a side road
+      // The bus hits trunks, cacti and big rocks (obstacles.js), whatever the detail level draws.
+      const sc = K.s0 + rs * K.s1
+      if (SOLID_R[kind] && (kind !== 5 || sc > 0.85)) solid.push(tx, z, SOLID_R[kind] * sc)
+      if (k >= show) continue
       e.position.set(tx, landY(tx, z) - 0.04, z - z0)
       e.rotation.set(0, ry, 0)
       e.scale.setScalar(K.s0 + rs * K.s1)
@@ -394,6 +439,7 @@ export function createStreamer(root, shared, preset) {
         m.setColorAt(j, tint.setRGB(RCOL[0] * v, RCOL[1] * v, RCOL[2] * v))
       }
     }
+    setObstacles(i, 'trees', solid)
     for (; nT < TREES; nT++) trunks.setMatrixAt(at + nT, PARKED)
     for (let kind = 0; kind < plantMesh.length; kind++) {
       const m = plantMesh[kind]
@@ -429,6 +475,7 @@ export function createStreamer(root, shared, preset) {
     fillLand(slot, i)
     fillRails(slot, i)
     fillPosts(slot, i)
+    fillHoles(slot, i)
     fillTrees(slot, i)
     side.fill(slot, i, nearZ())
     fillProps(slot, i)
@@ -439,6 +486,7 @@ export function createStreamer(root, shared, preset) {
   }
 
   function release(slot) {
+    if (slot.chunk >= 0) clearObstacles(slot.chunk)
     slot.chunk = -1
     slot.group.visible = false
     for (const prop of slot.props) {

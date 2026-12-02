@@ -1,3 +1,4 @@
+import { setObstacles } from './obstacles.js'
 import {
   BoxGeometry,
   BufferAttribute,
@@ -425,6 +426,7 @@ export function createRoadside(near, inst, slots) {
   const pa = { x: 0, y: 0, z: 0, h: 0 }
   const pb = { x: 0, y: 0, z: 0, h: 0 }
   const poleOk = (z) => z >= G.z + P.from && z <= roadEnd - 150 && !junctionNear(z, 40, 1) && !stopNear(z, 1, 30) // not across a side road or a stop
+  const poleSolid = []
   function fillPoles(slot, i, z0) {
     const cs = chunkStart(i)
     const at = slot.index * POLES
@@ -433,9 +435,11 @@ export function createRoadside(near, inst, slots) {
     let n = 0
     let w = wbase
     const top = (P.h - 0.32) * K
+    poleSolid.length = 0
     for (let z = Math.ceil(cs / P.gap) * P.gap; z < cs + C; z += P.gap) {
       if (!poleOk(z) || n >= POLES) continue
       poleAt(z, pa)
+      poleSolid.push(pa.x, pa.z, 0.35 * K) // the bus hits poles (obstacles.js)
       e.position.set(pa.x, pa.y, pa.z - z0)
       e.rotation.set(0, pa.h, 0)
       e.scale.setScalar(1)
@@ -469,6 +473,7 @@ export function createRoadside(near, inst, slots) {
         }
       }
     }
+    setObstacles(i, 'poles', poleSolid)
     for (; n < POLES; n++) poles.setMatrixAt(at + n, PARKED)
     wp.fill(0, w, wbase + WIRE_V * 3)
     poles.instanceMatrix.needsUpdate = true

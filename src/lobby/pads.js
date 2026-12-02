@@ -11,15 +11,17 @@ import { createEmitter } from './particles.js'
 // it, facing the teleport gate (a glowing field across the north of the yard),
 // an overhead gantry sign and a floating status board.
 //
-// Stepping on a pad starts a countdown; when it ends the bus sounds its horn,
-// drives into the teleport field and vanishes in a flash, and a fresh bus
-// materialises in its bay a few seconds later. Leaving the pad cancels.
+// Stepping on a pad opens the Create Lobby panel (state 'setup', deps.onPadEnter); OKAY
+// (`confirm`) starts a countdown; when it ends the bus sounds its horn, drives into the
+// teleport field and vanishes in a flash, and a fresh bus materialises in its bay a few
+// seconds later. EXIT (`cancel`) or leaving the pad cancels; after an EXIT the pad waits
+// for the player to step off before it opens the panel again.
 export const PAD_X = [-32, -16, 0, 16, 32]
-const PAD_Z = -44
+export const PAD_Z = -44
 const BUS_Z = -61 // bus centre (it faces -Z; its tail stops short of the pad)
 const FIELD_Z = -100 // the teleport field
 const FIELD_H = 6 // taller than the bus
-const PAD_HALF = 3
+export const PAD_HALF = 3
 const COUNTDOWN = 8 // s
 
 function gantrySign() {
@@ -64,17 +66,23 @@ function statusTexture() {
   c.height = 200
   const t = new CanvasTexture(c)
   t.colorSpace = SRGBColorSpace
-  t.userData.draw = (state, n) => {
+  // info: { max, friends } from the Create Lobby panel.
+  t.userData.draw = (state, n, info = { max: 4, friends: false }) => {
+    const seats = `${state === 'open' ? 0 : 1}/${info.max}${info.friends ? ' · Friends only' : ''}`
     const ctx = c.getContext('2d')
     ctx.clearRect(0, 0, c.width, c.height)
     if (state === 'open') {
       signText(ctx, 'OPEN', 256, 64, 86, { fill: '#ffffff', stroke: '#101218', line: 12 })
       signText(ctx, 'Step on to create a lobby', 256, 140, 34, { fill: '#e8eef6', stroke: '#101218', line: 8 })
-      signText(ctx, '0/4', 256, 182, 28, { fill: '#9fe7ff', stroke: '#101218', line: 6 })
+      signText(ctx, seats, 256, 182, 28, { fill: '#9fe7ff', stroke: '#101218', line: 6 })
     } else if (state === 'count') {
       signText(ctx, 'Starting in', 256, 50, 44, { fill: '#ffe066', stroke: '#101218', line: 8 })
       signText(ctx, String(n), 256, 128, 104, { fill: '#ffffff', stroke: '#101218', line: 14 })
-      signText(ctx, '1/4', 256, 184, 28, { fill: '#9fe7ff', stroke: '#101218', line: 6 })
+      signText(ctx, seats, 256, 184, 28, { fill: '#9fe7ff', stroke: '#101218', line: 6 })
+    } else if (state === 'setup') {
+      signText(ctx, 'SETTING UP', 256, 78, 72, { fill: '#ffe066', stroke: '#101218', line: 12 })
+      signText(ctx, 'Choosing chapter & mode…', 256, 146, 34, { fill: '#e8eef6', stroke: '#101218', line: 8 })
+      signText(ctx, seats, 256, 186, 28, { fill: '#9fe7ff', stroke: '#101218', line: 6 })
     } else {
       signText(ctx, 'DEPARTED', 256, 90, 72, { fill: '#ffb04a', stroke: '#101218', line: 12 })
       signText(ctx, 'Next bus arriving…', 256, 160, 34, { fill: '#e8eef6', stroke: '#101218', line: 8 })
@@ -84,7 +92,8 @@ function statusTexture() {
   return t
 }
 
-export function buildPads(scene, { onDepart, sfx }) {
+export function buildPads(scene, { onDepart, onPadEnter, onPadLeave, lobbyInfo, sfx }) {
+  const info = () => lobbyInfo?.() ?? { max: 4, friends: false }
   const g = new Group()
   const dark = mat('#22252b', { roughness: 0.8 })
   const steel = mat('#2b2e34', { roughness: 0.5, metalness: 0.6 })
@@ -174,7 +183,7 @@ export function buildPads(scene, { onDepart, sfx }) {
     scene.add(bus.root)
     // Floating status board above the pad.
     const tex = statusTexture()
-    tex.userData.draw('open')
+    tex.userData.draw('open', 0, info())
     const board = new Mesh(new PlaneGeometry(7.6, 2.97), new MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }))
     board.position.set(x, 5.2, PAD_Z)
     board.renderOrder = 6
@@ -193,7 +202,7 @@ export function buildPads(scene, { onDepart, sfx }) {
       colorB: '#2fa0ff',
       glow: 2.5,
     })
-    return { x, bus, tex, board, motes, state: 'open', timer: 0, shown: -1, z: BUS_Z, speed: 0, collider: busCollider(x) }
+    return { x, bus, tex, board, motes, state: 'open', waitOff: false, timer: 0, shown: -1, z: BUS_Z, speed: 0, collider: busCollider(x) }
   })
 
   // Parked buses are solid; the collider is removed while the bay is empty.
@@ -207,10 +216,25 @@ export function buildPads(scene, { onDepart, sfx }) {
     p.state = state
     p.timer = 0
     p.shown = -1
-    p.tex.userData.draw(state, COUNTDOWN)
+    p.tex.userData.draw(state, COUNTDOWN, info())
   }
+  let infoKey = ''
 
   return {
+    // The Create Lobby panel's OKAY: the pad's countdown starts (if still in setup).
+    confirm(i) {
+      const p = pads[i]
+      if (p?.state !== 'setup') return
+      setState(p, 'count')
+      sfx.pad()
+    },
+    // EXIT: back to open; the pad waits until the player has stepped off.
+    cancel(i) {
+      const p = pads[i]
+      if (p?.state !== 'setup') return
+      p.waitOff = true
+      setState(p, 'open')
+    },
     // The pad the player stands on (index) or -1.
     padAt(pos) {
       if (Math.abs(pos.z - PAD_Z) > PAD_HALF || pos.y > 2) return -1
@@ -230,13 +254,31 @@ export function buildPads(scene, { onDepart, sfx }) {
       fieldTex.offset.x = (time * 0.05) % 1
       fieldMat.opacity = 0.75 + Math.sin(time * 2.2) * 0.15
       const on = this.padAt(playerPos)
+      // Max players / friends only changed: redraw the open boards.
+      const inf = info()
+      const key = `${inf.max}|${inf.friends}`
+      const redraw = key !== infoKey
+      infoKey = key
       for (let i = 0; i < pads.length; i++) {
         const p = pads[i]
         // Boards always face the camera around the vertical axis.
         p.board.rotation.y = Math.atan2(camera.position.x - p.board.position.x, camera.position.z - p.board.position.z)
-        if (p.state === 'open' && on === i) {
-          setState(p, 'count')
-          sfx.pad()
+        if (on !== i) p.waitOff = false
+        if (redraw && (p.state === 'open' || p.state === 'setup')) p.tex.userData.draw(p.state, 0, inf)
+        if (p.state === 'open' && on === i && !p.waitOff) {
+          if (onPadEnter) {
+            setState(p, 'setup')
+            sfx.pad()
+            onPadEnter(i)
+          } else {
+            setState(p, 'count')
+            sfx.pad()
+          }
+        } else if (p.state === 'setup') {
+          if (on !== i) {
+            setState(p, 'open')
+            onPadLeave?.(i)
+          }
         } else if (p.state === 'count') {
           if (on !== i) {
             setState(p, 'open')
@@ -246,7 +288,7 @@ export function buildPads(scene, { onDepart, sfx }) {
           const left = Math.max(0, Math.ceil(COUNTDOWN - p.timer))
           if (left !== p.shown) {
             p.shown = left
-            p.tex.userData.draw('count', left)
+            p.tex.userData.draw('count', left, inf)
             if (left > 0 && left <= 3) sfx.tick(false)
           }
           if (p.timer >= COUNTDOWN) {

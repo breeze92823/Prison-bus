@@ -1,0 +1,375 @@
+/* Create Lobby panel (lobbysetup.js), after the user's reference: three brown checker
+   boxes with outlined titles, gold border on the picked card, green OKAY, red EXIT.
+   Relative sizes, tap targets >= 44px, safe areas; stacks and scrolls on narrow screens. */
+.ls {
+  --u: clamp(11px, 1.45vmin + 0.35vw, 17px);
+  position: fixed;
+  inset: 0;
+  z-index: 44; /* under the shop panels (BUS SKINS opens on top) */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 0.8);
+  box-sizing: border-box;
+  padding: max(12px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
+  overflow-y: auto;
+  background: rgba(10, 14, 20, 0.28);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: var(--u);
+  color: #fff;
+  touch-action: manipulation;
+  user-select: none;
+}
+.ls[hidden] {
+  display: none;
+}
+.ls :where(button) {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.ls-cols {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: calc(var(--u) * 1);
+  width: 100%;
+  max-width: 1200px;
+  margin-top: calc(var(--u) * 1.6);
+}
+.ls-col {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: calc(var(--u) * 24);
+  display: flex;
+  flex-direction: column;
+}
+.ls-mid {
+  max-width: calc(var(--u) * 27);
+}
+.ls-h {
+  position: absolute;
+  top: calc(var(--u) * -1.55);
+  left: calc(var(--u) * 1.2);
+  z-index: 1;
+  margin: 0;
+  font-size: calc(var(--u) * 2.2);
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  paint-order: stroke fill;
+  -webkit-text-stroke: calc(var(--u) * 0.32) #2a1b16;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.ls-box {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 0.55);
+  padding: calc(var(--u) * 1.4) calc(var(--u) * 1) calc(var(--u) * 1);
+  border: calc(var(--u) * 0.22) solid #2e1e19;
+  border-radius: calc(var(--u) * 1.1);
+  background:
+    repeating-conic-gradient(rgba(0, 0, 0, 0.07) 0 25%, transparent 0 50%) 0 0 / calc(var(--u) * 2.4) calc(var(--u) * 2.4),
+    color-mix(in srgb, #6e4c3f var(--panel-solid, 100%), transparent);
+  box-shadow: inset 0 0 0 calc(var(--u) * 0.18) rgba(255, 220, 190, 0.12), 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+.ls-chapters,
+.ls-modes {
+  max-height: min(56dvh, calc(var(--u) * 30));
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* Chapter cards */
+.ls-chapter {
+  position: relative;
+  flex: none;
+  display: block;
+  padding: 0;
+  aspect-ratio: 16 / 9;
+  min-height: 44px;
+  border: calc(var(--u) * 0.25) solid #241713;
+  border-radius: calc(var(--u) * 0.8);
+  overflow: hidden;
+  background: #1c1512;
+  text-align: left;
+}
+.ls-chapter canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.ls-chapter.on {
+  border-color: #ffd23a;
+  box-shadow: 0 0 0 calc(var(--u) * 0.12) #fff2a8 inset;
+}
+.ls-ctext {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: calc(var(--u) * 1.6) calc(var(--u) * 0.9) calc(var(--u) * 0.6);
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
+  display: flex;
+  flex-direction: column;
+}
+.ls-ctext b {
+  font-size: calc(var(--u) * 1.55);
+  line-height: 1.05;
+  font-weight: 700;
+}
+.ls-ctext i {
+  font-style: normal;
+  font-size: calc(var(--u) * 0.9);
+  opacity: 0.95;
+}
+.ls-chapter.locked canvas,
+.ls-chapter.locked .ls-ctext {
+  filter: grayscale(0.7) brightness(0.35);
+}
+.ls-lock {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 calc(var(--u) * 0.8);
+  text-align: center;
+  font-weight: 700;
+  font-size: calc(var(--u) * 1.3);
+  line-height: 1.15;
+  paint-order: stroke fill;
+  -webkit-text-stroke: calc(var(--u) * 0.18) #120c0a;
+  pointer-events: none;
+}
+
+/* Create Lobby rows */
+.ls-row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.5);
+  min-height: calc(var(--u) * 3.6);
+  padding: calc(var(--u) * 0.35) calc(var(--u) * 0.6) calc(var(--u) * 0.35) calc(var(--u) * 1);
+  border: calc(var(--u) * 0.18) solid #241713;
+  border-radius: calc(var(--u) * 0.7);
+  background: #3b2722;
+}
+.ls-label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  font-size: calc(var(--u) * 1.4);
+  font-weight: 600;
+  line-height: 1.05;
+}
+.ls-label small {
+  font-size: calc(var(--u) * 0.72);
+  color: #f2c230;
+  font-weight: 500;
+  margin-top: 0.4em;
+}
+.ls-sq {
+  width: max(44px, calc(var(--u) * 2.8));
+  height: max(44px, calc(var(--u) * 2.8));
+  border: calc(var(--u) * 0.15) solid #0f2c63;
+  border-radius: calc(var(--u) * 0.45);
+  background: linear-gradient(#3a7bff, #1f56d6);
+  font-size: calc(var(--u) * 1.6);
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25);
+}
+.ls-sq:disabled {
+  filter: grayscale(0.8) brightness(0.7);
+  cursor: default;
+}
+.ls-num {
+  min-width: 1.6em;
+  text-align: center;
+  font-size: calc(var(--u) * 2);
+}
+.ls-toggle {
+  min-width: calc(var(--u) * 9);
+  min-height: 44px;
+  border: calc(var(--u) * 0.15) solid #4a0b0b;
+  border-radius: calc(var(--u) * 0.45);
+  background: linear-gradient(#e8322f, #b71b1b);
+  font-size: calc(var(--u) * 1.3);
+  font-weight: 700;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25);
+}
+.ls-toggle.on {
+  border-color: #0c3d12;
+  background: linear-gradient(#45c94a, #22992a);
+}
+.ls-bus {
+  min-height: calc(var(--u) * 5.2);
+  border-width: calc(var(--u) * 0.25);
+}
+.ls-buspic {
+  width: calc(var(--u) * 8);
+  height: auto;
+  flex: none;
+}
+.ls-change {
+  min-height: 44px;
+  padding: 0 calc(var(--u) * 0.8);
+  border: calc(var(--u) * 0.15) solid #0f2c63;
+  border-radius: calc(var(--u) * 0.45);
+  background: linear-gradient(#2a86ff, #1257c8);
+  font-size: calc(var(--u) * 1.15);
+  font-weight: 700;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25);
+}
+.ls-okay,
+.ls-exit {
+  align-self: center;
+  min-height: max(48px, calc(var(--u) * 4));
+  min-width: calc(var(--u) * 11);
+  border-radius: calc(var(--u) * 0.6);
+  font-size: calc(var(--u) * 2.1);
+  font-weight: 700;
+  paint-order: stroke fill;
+  -webkit-text-stroke: calc(var(--u) * 0.16) rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 -5px 0 rgba(0, 0, 0, 0.25), 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+.ls-okay {
+  margin-top: auto;
+  border: calc(var(--u) * 0.2) solid #0c3d12;
+  background: linear-gradient(#4bd14f, #1f9a28);
+}
+.ls-okay:active,
+.ls-exit:active,
+.ls-sq:active,
+.ls-change:active,
+.ls-toggle:active {
+  transform: translateY(2px);
+}
+
+/* Game Mode cards */
+.ls-mode {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2em;
+  min-height: 44px;
+  padding: calc(var(--u) * 0.6) calc(var(--u) * 0.9);
+  border: calc(var(--u) * 0.22) solid #241713;
+  border-radius: calc(var(--u) * 0.7);
+  background: #3b2722;
+  cursor: pointer;
+}
+.ls-mode b {
+  font-size: calc(var(--u) * 1.45);
+  font-weight: 600;
+  line-height: 1.05;
+}
+.ls-mode i {
+  font-style: normal;
+  font-size: calc(var(--u) * 0.85);
+  line-height: 1.25;
+}
+.ls-mode.on {
+  border-color: #ffd23a;
+}
+.m-hardcore b {
+  color: #e2302c;
+}
+.m-quick b {
+  color: #2fc4ff;
+}
+.ls-mode.locked > b,
+.ls-mode.locked > i {
+  opacity: 0.35;
+}
+.ls-prices {
+  display: flex;
+  gap: calc(var(--u) * 0.5);
+  margin-top: 0.4em;
+}
+.ls-price {
+  flex: 1;
+  min-height: max(44px, calc(var(--u) * 3.4));
+  border-radius: calc(var(--u) * 0.6);
+  font-size: calc(var(--u) * 1.5);
+  font-weight: 700;
+  paint-order: stroke fill;
+  -webkit-text-stroke: calc(var(--u) * 0.12) rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.25);
+}
+.ls-price.cash {
+  border: calc(var(--u) * 0.18) solid #0c3d12;
+  background: linear-gradient(#45c94a, #22992a);
+}
+.ls-price.wins {
+  border: calc(var(--u) * 0.18) solid #33115e;
+  background: linear-gradient(#a64cf0, #7425c2);
+}
+
+/* Footer */
+.ls-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--u) * 0.4);
+}
+.ls-hint {
+  font-size: calc(var(--u) * 2);
+  font-weight: 600;
+  paint-order: stroke fill;
+  -webkit-text-stroke: calc(var(--u) * 0.28) #1a1210;
+}
+.ls-exit {
+  border: calc(var(--u) * 0.2) solid #4a0b0b;
+  background: linear-gradient(#e8322f, #b71b1b);
+}
+.ls .shake {
+  animation: ls-shake 0.35s;
+}
+@keyframes ls-shake {
+  25% { transform: translateX(-5px); }
+  50% { transform: translateX(5px); }
+  75% { transform: translateX(-3px); }
+}
+
+/* Narrow (portrait phones): stack the boxes, the page scrolls. */
+@media (max-width: 700px) {
+  .ls {
+    justify-content: flex-start;
+  }
+  .ls-cols {
+    flex-direction: column;
+    align-items: center;
+    gap: calc(var(--u) * 2.4);
+  }
+  .ls-col,
+  .ls-mid {
+    width: 100%;
+    max-width: 460px;
+    flex: none;
+  }
+  .ls-chapters,
+  .ls-modes {
+    max-height: none;
+  }
+  .ls-chapter {
+    aspect-ratio: 16 / 7;
+  }
+}
+/* Short (landscape phones): tighter. */
+@media (max-height: 460px) and (min-width: 701px) {
+  .ls {
+    --u: clamp(9px, 2.1vmin, 13px);
+    justify-content: flex-start;
+  }
+  .ls-hint {
+    display: none;
+  }
+}

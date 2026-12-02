@@ -46,9 +46,10 @@ export const SPAWN_FACING = Math.PI // yaw the character faces on spawn (PI = to
 // --- Player modes (modes.js) -------------------------------------------------
 // 'character' = third-person chase cam with the avatar on screen.
 // 'player' = first-person, the camera is the player's eyes and the avatar is hidden.
-// The game is first person only (the intro cutscene still films the avatar).
-export const MODES = ['player']
-export const START_MODE = 'player'
+// The lobby is third person, a ride (workshop and road) is first person; main.js
+// setWorld picks the mode, the player can't switch it.
+export const MODES = ['character', 'player']
+export const START_MODE = 'character' // the game boots into the lobby
 
 // --- Physics (physics.js, player.js) ------------------------------------------
 export const PHYSICS = {
@@ -248,8 +249,8 @@ export const LOBBY_PERKS = {
   },
 }
 export const ECONOMY = {
-  storageKey: 'prisonbus.save.v1',
-  startCash: 2500,
+  handoffKey: 'prisonbus.handoff', // sessionStorage: progress carried across the game's own reloads
+  startCash: 0, // a new player earns every dollar
   startWins: 3,
 }
 
@@ -277,17 +278,29 @@ export const LOBBY_SETUP = {
   },
   modeOrder: ['normal', 'hardcore', 'quick'],
 }
+// Progress is saved on the game server only, never kept in the browser. When the game reloads
+// the page itself (a new route), economy.keepForReload() leaves the state here for the
+// next load, which takes it once (economy.js removes it). null on any other load.
+export const HANDOFF = (() => {
+  try {
+    const s = JSON.parse(globalThis.sessionStorage?.getItem(ECONOMY.handoffKey) || 'null')
+    return s && typeof s === 'object' ? s : null
+  } catch {
+    return null
+  }
+})()
+
 // The lobby choices saved last (read at load: the chapter and the road length shape the
-// route that gets built). A mode the save cannot use falls back to normal.
+// route that gets built). A mode the progress at load cannot use falls back to normal;
+// `want` keeps the stored choice for when the server's save arrives (runsetup.js).
 export const RUN = (() => {
   const S = LOBBY_SETUP
-  const out = { chapter: 0, mode: 'normal', maxPlayers: S.players.start, friendsOnly: false }
+  const out = { chapter: 0, mode: 'normal', want: 'normal', maxPlayers: S.players.start, friendsOnly: false }
   try {
     const r = JSON.parse(globalThis.localStorage?.getItem(S.storageKey) || 'null') ?? {}
-    const save = JSON.parse(globalThis.localStorage?.getItem(ECONOMY.storageKey) || 'null') ?? {}
     if (Number.isInteger(r.chapter) && r.chapter >= 1) out.chapter = r.chapter
-    if (S.modes[r.mode]) out.mode = r.mode
-    if (out.mode === 'quick' && !(save.owned ?? []).includes(S.modes.quick.buy)) out.mode = 'normal'
+    if (S.modes[r.mode]) out.mode = out.want = r.mode
+    if (out.mode === 'quick' && !(HANDOFF?.owned ?? []).includes(S.modes.quick.buy)) out.mode = 'normal'
     if (Number.isInteger(r.maxPlayers)) out.maxPlayers = Math.min(S.players.max, Math.max(S.players.min, r.maxPlayers))
     out.friendsOnly = r.friendsOnly === true
   } catch {
@@ -310,7 +323,7 @@ export const HUNGER = {
   eatHold: 0.7, // s to hold E to eat one item
   fullAt: 98, // at or above this the eat prompt says you're full
   faint: { bill: 150, wakeAt: 35, blackoutMs: 1400 }, // hospital bill ($), hunger on waking
-  saveEvery: 10, // s between local saves of the drained value
+  saveEvery: 10, // s between saves of the drained value
   // Food (hotbar consumables): hunger restored per item.
   foods: {
     water: { name: 'Water Bottle', hunger: 6 },
@@ -319,7 +332,7 @@ export const HUNGER = {
     chocolate: { name: 'Chocolate Bar', hunger: 20 },
     sandwich: { name: 'Sandwich', hunger: 32 },
   },
-  startFood: { chocolate: 4, soda: 3 }, // in a fresh save's bag
+  startFood: {}, // in a fresh save's bag: no food, it has to be bought or found
 }
 
 // --- Bus fuel (level/fuel.js), in US gallons like the pumps ----------------------------
@@ -643,9 +656,9 @@ export const CAMERA = {
   maxPitch: 1.25,
   firstPersonPitch: 1.45, // |pitch| limit looking up/down in player mode
   eyeHeight: 0.92, // eye height as a fraction of player height (player mode)
-  distance: 12.4, // resting boom length, m
-  minDistance: 2.5, // wheel in past this enters player mode
-  maxDistance: 26,
+  distance: 7, // resting boom length, m
+  minDistance: 3, // closest the wheel / pinch zooms in
+  maxDistance: 18,
   followLerp: 14, // 1/s: the one smoothing stage, on the point the camera follows
   targetHeight: 1.2, // look-at point as a fraction of player height
   lookSensitivity: 0.0026, // rad per pixel of mouse movement
@@ -844,10 +857,10 @@ export const REPAIR = {
   reward: { cash: 400, wins: 1 },
   // Parts are the bus's own wheels and engine: x, z on the floor, y = centre.
   parts: [
-    { id: 't1', kind: 'tyre', x: 15.5, y: 0.85, z: -8 },
-    { id: 't2', kind: 'tyre', x: 15.5, y: 0.85, z: -10.5 },
-    { id: 't3', kind: 'tyre', x: 15.5, y: 0.85, z: -13 },
-    { id: 't4', kind: 'tyre', x: 15.5, y: 0.85, z: -15.5 },
+    { id: 't1', kind: 'tyre', x: 15.5, y: 1.05, z: -8 },
+    { id: 't2', kind: 'tyre', x: 15.5, y: 1.05, z: -10.5 },
+    { id: 't3', kind: 'tyre', x: 15.5, y: 1.05, z: -13 },
+    { id: 't4', kind: 'tyre', x: 15.5, y: 1.05, z: -15.5 },
   ],
   // The engine is not in the garage: it is buried in one of the scrapyard's junk piles
   // (yard, east side). Hold E `searchHold` s to search a pile; the `engineIn`-th pile
@@ -869,35 +882,23 @@ export const REPAIR = {
   // Slots on the wreck (bus at WORKSHOP.bus: wheels at bus-local x +-3.1, z 10.4 / -9.25;
   // the engine goes in under the hood). Stand points are in the lanes beside the bus.
   slots: [
-    { kind: 'tyre', side: -1, x: -10.1, y: 0.85, z: 18.4, stand: { x: -11.8, z: 18.4 } },
-    { kind: 'tyre', side: 1, x: -3.9, y: 0.85, z: 18.4, stand: { x: -2.2, z: 18.4 } },
-    { kind: 'tyre', side: -1, x: -10.1, y: 0.85, z: -1.25, stand: { x: -11.8, z: -1.25 } },
-    { kind: 'tyre', side: 1, x: -3.9, y: 0.85, z: -1.25, stand: { x: -2.2, z: -1.25 } },
-    { kind: 'engine', x: -7, y: 2.2, z: 18.6, stand: { x: -7, z: 22.6 } },
+    { kind: 'tyre', side: -1, x: -10.1, y: 1.05, z: 18.4, stand: { x: -11.8, z: 18.4 } },
+    { kind: 'tyre', side: 1, x: -3.9, y: 1.05, z: 18.4, stand: { x: -2.2, z: 18.4 } },
+    { kind: 'tyre', side: -1, x: -10.1, y: 1.05, z: -1.25, stand: { x: -11.8, z: -1.25 } },
+    { kind: 'tyre', side: 1, x: -3.9, y: 1.05, z: -1.25, stand: { x: -2.2, z: -1.25 } },
+    { kind: 'engine', x: -7, y: 2.6, z: 18.6, stand: { x: -7, z: 22.6 } },
   ],
   guide: { chevrons: 64, spacing: 0.8, speed: 1.6 }, // floor arrow trail to the current target
 }
 
 // After the bus is fixed (level/tutorial.js, GAME_DESIGN.md section 1): weld the cage
-// (welder), fuel it from a jerry can (the depot then tops the tank off), and clear the
-// washed-out road out of the depot: fill potholes (shovel + gravel), rebuild the
-// bridge (carry planks) and cut the fallen tree (axe). Each tool stays in the hotbar.
-// Road z are route z (the gate is TRIP.gate.z); u = metres across from the centreline
-// (+ = the driver's left). The bus cannot pass a task until it is done.
+// (welder) and fuel it from a jerry can (the depot then tops the tank off). Then it
+// pays `reward` and hands over the Axe. Each tool stays in the hotbar.
 export const TUTORIAL = {
   weldHold: 2.5, // s to weld the cage
   pourHold: 1.6, // s to pour the yard's jerry can (the depot then fills the tank)
-  scoopHold: 0.8, // s to shovel up gravel
-  fillHold: 1.4, // s to fill a pothole
-  plankPick: 0.5, // s to pick up a plank
-  plankLay: 1.4, // s to lay a plank
-  cutHold: 2.6, // s per cut through the tree
   reach: 2.4, // m from a task point that its prompt appears
-  reward: { cash: 150, wins: 1 }, // the road is clear
-  potholes: { gravel: { z: 100, u: -13 }, holes: [{ z: 114, u: -2.8 }, { z: 121, u: 2.6 }, { z: 128, u: -0.6 }] },
-  bridge: { z0: 170, z1: 184, planks: { z: 158, u: -13 }, gaps: [{ z: 174.5, u: -3.6 }, { z: 176.5, u: 3.6 }, { z: 179.5, u: -3.6 }, { z: 181.5, u: 3.6 }] },
-  tree: { z: 232, cuts: [-7.5, 7.5], axe: { z: 226, u: -12.5 } }, // cuts at the road's edges: the middle rolls off
-  warnAhead: 70, // m before a blocked task the driver is told to stop
+  reward: { cash: 150, wins: 1 }, // the cage welded and the tank full
 }
 
 // Tools (hotbar, after the weapons): picked up once in the tutorial, kept in the save.
@@ -950,6 +951,10 @@ export const TRIP = {
     { a: 14, w: 2600 },
     { a: 30, w: 6300 },
   ],
+  // Each area scales the rise (`hills` in AREAS: 0.6 the desert flats .. 1.65 the mountains)
+  // and the mountain areas add a long pass (`pass` 0..1 in AREAS): one more sine that
+  // carries the road over a high saddle and down the far side. Grades reach ~15-18% there.
+  pass: { a: 24, w: 4400 },
   riseIn: [300, 2000], // route z: flat until the yard's grass square ends, fully in by the second
   riseOut: [5000, 250], // m before the road end: back to flat ground at the prison
   bank: 0.045, // max cross-slope on the tightest bend (rise over run, ~2.6°), outside edge high
@@ -957,16 +962,45 @@ export const TRIP = {
   drive: {
     maxSpeed: 28, // m/s (63 mph)
     reverseSpeed: 7,
-    accel: 5,
-    brake: 13,
-    coast: 1.6, // m/s^2 rolling drag with no throttle
-    offRoadSpeed: 12, // speed cap on the gravel / grass
-    gradePull: 0.7, // fraction of g * grade that slows the bus uphill / pushes it downhill
-    climbSlow: 2.2, // uphill top-speed loss per unit grade (8% grade -> 82% of maxSpeed)
+    accel: 5.6, // m/s^2 of drive at full throttle in 3rd gear at peak torque (lower gears pull harder)
+    brake: 12, // m/s^2 service brakes on dry tarmac (x weather grip)
+    coast: 0.55, // m/s^2 rolling drag with no throttle (engine braking is added per gear)
+    aero: 0.0034, // air drag, m/s^2 per (m/s)^2 (2.7 m/s^2 at 63 mph)
+    offRoadSpeed: 16, // speed cap off the tarmac (gravel, grass, fields, sand, snow): the bus goes anywhere, slower
+    gradePull: 0.9, // fraction of g * grade that slows the bus uphill / pushes it downhill
+    climbSlow: 1.1, // uphill top-speed loss per unit grade (on top of the engine running out of pull)
     steerRate: 2.2, // 1/s the wheel turns toward the stick
+    centerRate: 3.4, // 1/s the wheel returns to centre when let go
     maxSteer: 0.5, // rad at the front wheels
     wheelBase: 19.65, // the model's axles (bus.js BUS.wheel: z 10.4 and -9.25)
     mphPerMs: 2.237,
+    // Pedals (keys and sticks are digital-ish): how fast the throttle and brake build and let off, 1/s.
+    pedal: { up: 2.6, down: 5, brakeUp: 4.5 },
+    // Automatic gearbox (diesel): top speed per gear at `redline` rpm, the drive multiplier
+    // per gear (low gears pull harder), shift points and how long a shift cuts the power.
+    gears: { top: [6.5, 11.5, 17, 23, 30.5], pull: [1.45, 1.2, 1, 0.84, 0.7], idle: 650, redline: 2500, up: 2150, down: 1150, shift: 0.42, cut: 0.12 },
+    engineBrake: 0.9, // m/s^2 of engine braking off the throttle, at the redline (less at low rpm)
+    // Tyres: the most sideways grip (m/s^2) before the bus washes wide (understeer; x weather
+    // grip, x `offRoadGrip` off the tarmac), how much steer still bites past it, and how
+    // long the heavy body takes to follow the wheels into a turn (s).
+    grip: 5.2,
+    offRoadGrip: 0.72,
+    slide: 0.22,
+    yawLag: 0.22,
+    // Sprung body (trip.js suspension): natural frequencies (Hz) and damping ratios for
+    // the body on its springs, and how far braking / accelerating pitch it and cornering
+    // rolls it. `tyreHz` is the wheel on its tyre, `travel` the bump-stop travel (m).
+    susp: {
+      heaveHz: 1.25, pitchHz: 1.05, rollHz: 1.15, damp: 0.32,
+      dive: 0.0011, // body slope per m/s^2 of braking / accelerating (nose down braking; ~0.8° at full brakes)
+      lean: 0.0075, // body roll slope per m/s^2 sideways (leans out of a turn; ~2.3° at 5 m/s^2)
+      tyreHz: 9, tyreDamp: 0.45, travel: 0.32,
+      rough: [0, 0.03, 0.04], // ground undulation amplitude (m): tarmac (smooth), gravel / grass, dirt side road
+      roughW: 7, // m, wavelength of the undulation (long: a gentle rocking off-road, never a buzz)
+      hit: 2.5, // m/s of wheel speed into the bump stops that sounds a thump
+    },
+    // The driver's head on the seat (cockpit camera): sways against the bus's accelerations.
+    head: { hz: 2.1, damp: 0.42, k: 0.012, max: 0.16, tilt: 0.35 },
   },
   // Bus-local metres below (origin on the ground under its middle, +Z forward, door on -X).
   board: { x: -4.8, z: 6.2 }, // just outside the front door (the guide leads here once the bus is fixed)
@@ -988,6 +1022,33 @@ for (let d = TRIP.checkpointEvery; d < TRIP.length - 400; d += TRIP.checkpointEv
 // distances measured sideways from the road's centreline.
 // The strip next to the road follows TRIP.rail, so widening the road moves it too.
 const RAIL = TRIP.rail
+// Potholes in the road (routepath.js potholesIn / potholeY, chunks.js draws them): per
+// chunk `perChunk` clusters on average (x the area's `potholes`, rising `grow` x by the
+// prison), each 1..`cluster` holes `r` m across-radius and `d` m deep, kept `clear` m from
+// stops, junctions, hazards and gantries. None before `start` m (the depot road).
+// The bus thumps through them (trip.js suspension); a hard hit at speed wears the tyre.
+// Bus particle effects (level/busfx.js): pools of one-shot puffs fired in turn.
+// dust: wheel clouds (off the tarmac, wet spray, snow, desert haze), one every `every` s
+// at full speed (slower when slow), from `from` m/s; exhaust: the tail pipe (bus frame
+// `at`, behind the rear on the door side), a puff every `every` s at idle.
+export const BUSFX = {
+  dust: { pool: 12, count: 16, life: 1.7, size: 1.5, every: 0.09, from: 2.5 },
+  exhaust: { pool: 7, count: 10, life: 1.5, every: 0.5, at: [-2.6, 0.2, -12.6] },
+}
+
+export const POTHOLES = {
+  start: 900,
+  perChunk: 2.2,
+  grow: 0.8,
+  cluster: 4,
+  r: [0.75, 1.7], // sized for the 2.4x bus world (a real 0.3-0.7 m pothole)
+  d: [0.08, 0.22],
+  clear: 40,
+  max: 40, // holes per chunk at most (instances per slot)
+  wear: 0.9, // tyre points lost per m/s over `wearFrom` hitting one
+  wearFrom: 12,
+}
+
 export const TERRAIN = {
   flat: RAIL + 0.7, // m: ground at road height out to here (shoulders, guard rails)
   blend: 24, // m past `flat` over which the ground eases onto the land (embankments, cuttings)
@@ -1045,6 +1106,7 @@ const FARMLAND = {
   ground: '#6cb24e', steep: '#a8946e', relief: 1, ridge: 1, density: 0.65, spread: 1,
   plants: { pine: 0.35, round: 0.55, dead: 0.02, bush: 0.1, rock: 0.05 }, rock: '#908c86', bush: '#5d8c3a', fences: 1.3,
   haze: { color: '#a9e2ff', k: 0 }, peaks: { h: 150, mesa: 0, color: '#93acbb' },
+  hills: 1, pass: 0, potholes: 1,
 }
 // Each area also sets `danger` (road hazards: tolls, bandits, how often; GAME_DESIGN.md step 11),
 // `rocks` (0..1: rockslides happen here) and `weather` (weights for weather.js).
@@ -1077,31 +1139,31 @@ export const AREAS = {
       name: 'forest', label: 'Pine Forest', at: 16, ground: '#4c9140', steep: '#7a6750', relief: 1.4, ridge: 1.3, density: 1, spread: 0.7,
       plants: { pine: 0.82, round: 0.12, dead: 0.04, bush: 0.06, rock: 0.06 }, rock: '#85827c', bush: '#3f7a35', fences: 0.2,
       haze: { color: '#bfdcdc', k: 0.35 }, peaks: { h: 250, mesa: 0, color: '#7f9aa8' },
-      danger: 1.15, rocks: 0, weather: { clear: 0.45, rain: 0.35, fog: 0.2 },
+      danger: 1.15, rocks: 0, weather: { clear: 0.45, rain: 0.35, fog: 0.2 }, hills: 1.25, pass: 0, potholes: 0.8,
     },
     {
       name: 'mountains', label: 'Mountains', at: 33, ground: '#7f9466', steep: '#8a847c', relief: 2.2, ridge: 1.9, density: 0.55, spread: 0.9,
       plants: { pine: 0.55, rock: 0.35, dead: 0.08, bush: 0.06 }, rock: '#8d8a86', bush: '#5f7a4a', fences: 0.1,
       haze: { color: '#c9d6e3', k: 0.35 }, peaks: { h: 430, mesa: 0, color: '#8f9fb0' },
-      danger: 1.3, rocks: 1, weather: { clear: 0.4, fog: 0.25, rain: 0.2, storm: 0.15 },
+      danger: 1.3, rocks: 1, weather: { clear: 0.4, fog: 0.25, rain: 0.2, storm: 0.15 }, hills: 1.65, pass: 1, potholes: 1.3,
     },
     {
       name: 'desert', label: 'Desert', at: 50, ground: '#e6cb93', steep: '#c48d63', relief: 0.55, ridge: 0.75, density: 0.42, spread: 1.5,
       plants: { cactus: 0.34, bush: 0.36, rock: 0.24, dead: 0.06 }, rock: '#ba8e6b', bush: '#8c8448', fences: 0.12,
       haze: { color: '#f2dfba', k: 0.55 }, peaks: { h: 220, mesa: 0.85, color: '#cfa88c' },
-      danger: 1.45, rocks: 0, weather: { clear: 0.68, dust: 0.32 },
+      danger: 1.45, rocks: 0, weather: { clear: 0.68, dust: 0.32 }, hills: 0.6, pass: 0, potholes: 1.6,
     },
     {
       name: 'scrub', label: 'Dry Hills', at: 70, ground: '#aab25f', steep: '#a8865e', relief: 0.95, ridge: 0.9, density: 0.4, spread: 1.15,
       plants: { round: 0.32, pine: 0.1, bush: 0.36, rock: 0.16, dead: 0.06 }, rock: '#a09584', bush: '#77803f', fences: 0.8,
       haze: { color: '#dbe6d2', k: 0.25 }, peaks: { h: 175, mesa: 0.3, color: '#a5aeac' },
-      danger: 1.55, rocks: 0, weather: { clear: 0.5, rain: 0.28, storm: 0.22 },
+      danger: 1.55, rocks: 0, weather: { clear: 0.5, rain: 0.28, storm: 0.22 }, hills: 1.15, pass: 0, potholes: 1.4,
     },
     {
       name: 'frozen', label: 'Frozen Pass', at: 82, ground: '#e8eef3', steep: '#b4bec8', relief: 1.9, ridge: 1.7, density: 0.5, spread: 1,
       plants: { pine: 0.62, dead: 0.18, rock: 0.2 }, rock: '#9aa3ad', bush: '#7d8f86', fences: 0.05,
       haze: { color: '#e6eef5', k: 0.5 }, peaks: { h: 400, mesa: 0, color: '#dfe8f0' },
-      danger: 1.7, rocks: 0.7, weather: { snow: 0.55, fog: 0.25, clear: 0.2 },
+      danger: 1.7, rocks: 0.7, weather: { snow: 0.55, fog: 0.25, clear: 0.2 }, hills: 1.5, pass: 1, potholes: 1.8,
     },
   ],
 }
@@ -1135,13 +1197,13 @@ export const FINALE = {
   stars: { prisoners: 4, condition: 60, fastHours: 64 },
   ng: { danger: 0.2, pay: 0.25, seed: 101, max: 9 },
 }
-// The New Game+ level (0 = Route 1), read straight from the local save before the route is
-// built (routepath.js and areas.js use it at load): changing route reloads the page.
+// The New Game+ level (0 = Route 1), read from the progress handed over by a reload before the
+// route is built (routepath.js and areas.js use it at load): changing route reloads the page.
+// Any other load builds Route 1; a later chapter is picked once the server's save is in.
 export const NG_LEVEL = (() => {
   try {
-    const s = JSON.parse(globalThis.localStorage?.getItem(ECONOMY.storageKey) || 'null')
     let n = 0
-    for (const id of s?.claimed ?? []) {
+    for (const id of HANDOFF?.claimed ?? []) {
       const m = /^route-(\d+)$/.exec(id)
       if (m) n = Math.max(n, Number(m[1]) - 1)
     }

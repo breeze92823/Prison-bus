@@ -24,6 +24,7 @@ import { itemCount, useItem } from '../economy.js'
 import { hasUpgrade, upgrade } from './upgrades.js'
 import { damageTaken, engineerFix, healScale, weaponPower } from '../perks.js'
 import { clock } from '../clock.js'
+import { enemyScale } from '../runsetup.js'
 import { box, mat } from '../lobby/kit.js'
 import { DECK, CAGE_WELD } from './ridebus.js'
 import { BUS } from '../lobby/bus.js'
@@ -119,7 +120,7 @@ export function createCombat({ trip, hud, sfx, prisoners, onDeath }) {
   function breakFree(x) {
     const f = state(x)
     f.mode = 'free'
-    f.hp = lerp(A.hp[0], A.hp[1], (x.p.danger - 1) / 2)
+    f.hp = lerp(A.hp[0], A.hp[1], (x.p.danger - 1) / 2) * enemyScale()
     const s = trip.seatPoint(x.seat)
     f.pos.x = s.x * 0.6
     f.pos.z = s.z + 0.6
@@ -358,7 +359,7 @@ export function createCombat({ trip, hud, sfx, prisoners, onDeath }) {
           pose(x, dt)
           if (f.downT <= 0) {
             f.mode = 'free'
-            f.hp = lerp(A.hp[0], A.hp[1], (x.p.danger - 1) / 2) * 0.4
+            f.hp = lerp(A.hp[0], A.hp[1], (x.p.danger - 1) / 2) * enemyScale() * 0.4
             cue(`${x.p.name.split(' ')[0]} is getting back up!`)
             sfx.growl()
             continue
@@ -396,7 +397,7 @@ export function createCombat({ trip, hud, sfx, prisoners, onDeath }) {
           const d = walkTo(f, px, pz, dt, 1.0) // squares up in front of you
           if (d < A.reach && f.hitT <= 0) {
             f.hitT = A.hitEvery
-            hurt(lerp(A.damage[0], A.damage[1], (x.p.danger - 1) / 2))
+            hurt(lerp(A.damage[0], A.damage[1], (x.p.danger - 1) / 2) * enemyScale())
           }
         }
         pose(x, dt)
