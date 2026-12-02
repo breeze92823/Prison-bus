@@ -253,6 +253,49 @@ export const ECONOMY = {
   startWins: 3,
 }
 
+// --- Create Lobby panel (hud/lobbysetup.js, runsetup.js; lobby/pads.js opens it) -----
+// Stepping on a bus pad opens it: the chapter (Chapter N = Route N; the next one unlocks
+// by finishing the one before, FINALE New Game+), max players, friends only, the bus skin
+// (the lobby shop's equipped one) and the game mode. A mode's `road` scales the road's
+// length (read at load: a different road reloads the page on departure, like a chapter),
+// `enemies` x prisoners' and bandits' health and hits. Hardcore unlocks after one won round
+// (any arrival at the prison) and has no revives: knocked out = the run is over; clearing it
+// wins `reward`. Quick Mode is bought once, for Cash or Wins (never premium currency).
+export const LOBBY_SETUP = {
+  storageKey: 'prisonbus.run.v1',
+  autostartKey: 'prisonbus.autostart', // sessionStorage: depart straight after a reload
+  players: { min: 1, max: 8, start: 4 },
+  chapters: [
+    { name: 'CHAPTER 1', desc: 'The road to the State Prison.', sky: ['#6fb6f2', '#cfe8ff'], land: '#5f9a4a' },
+    { name: 'CHAPTER 2', desc: 'Five months later.', sky: ['#24345e', '#d98a5a'], land: '#a8874f' },
+  ],
+  moreChapters: { desc: 'A new highway. A meaner road.', sky: ['#3d4f6e', '#e0b07a'], land: '#7a8a5a' },
+  modes: {
+    normal: { name: 'NORMAL', desc: "The full road, as it's meant to be played.", road: 1, enemies: 1 },
+    hardcore: { name: 'HARDCORE', desc: 'No revives: knocked out ends the run. Enemies 50% stronger. Win the Spiked Warden.', road: 1, enemies: 1.5, revives: false, reward: 'bus-armored', tag: 'HARDCORE' },
+    quick: { name: 'QUICK MODE', desc: 'Half the road. Enemies 25% weaker.', road: 0.5, enemies: 0.75, buy: 'mode-quick', prices: [{ cash: 9000 }, { wins: 30 }], tag: 'QUICK' },
+  },
+  modeOrder: ['normal', 'hardcore', 'quick'],
+}
+// The lobby choices saved last (read at load: the chapter and the road length shape the
+// route that gets built). A mode the save cannot use falls back to normal.
+export const RUN = (() => {
+  const S = LOBBY_SETUP
+  const out = { chapter: 0, mode: 'normal', maxPlayers: S.players.start, friendsOnly: false }
+  try {
+    const r = JSON.parse(globalThis.localStorage?.getItem(S.storageKey) || 'null') ?? {}
+    const save = JSON.parse(globalThis.localStorage?.getItem(ECONOMY.storageKey) || 'null') ?? {}
+    if (Number.isInteger(r.chapter) && r.chapter >= 1) out.chapter = r.chapter
+    if (S.modes[r.mode]) out.mode = r.mode
+    if (out.mode === 'quick' && !(save.owned ?? []).includes(S.modes.quick.buy)) out.mode = 'normal'
+    if (Number.isInteger(r.maxPlayers)) out.maxPlayers = Math.min(S.players.max, Math.max(S.players.min, r.maxPlayers))
+    out.friendsOnly = r.friendsOnly === true
+  } catch {
+    // Blocked or corrupt storage: the defaults.
+  }
+  return out
+})()
+
 // --- Hunger (hunger.js) -------------------------------------------------------------
 // The player's only food stat, 0..max. It drains on the road (workshop + trip), never
 // in the lobby or during the intro cutscene. Food in the hotbar refills it (hold E /
@@ -936,7 +979,7 @@ export const TRIP = {
 }
 // Derived: m of road from the gate to the prison gate, what the trip bar calls it,
 // and the checkpoint fractions (one every `checkpointEvery` m, none in the last 400 m).
-TRIP.length = Math.round(TRIP.drive.maxSpeed * 60 * TRIP.minutes)
+TRIP.length = Math.round(TRIP.drive.maxSpeed * 60 * TRIP.minutes * LOBBY_SETUP.modes[RUN.mode].road) // Quick Mode: half the road
 TRIP.displayMiles = Math.round(TRIP.length / 1609)
 TRIP.checkpoints = []
 for (let d = TRIP.checkpointEvery; d < TRIP.length - 400; d += TRIP.checkpointEvery) TRIP.checkpoints.push(d / TRIP.length)
@@ -1102,7 +1145,9 @@ export const NG_LEVEL = (() => {
       const m = /^route-(\d+)$/.exec(id)
       if (m) n = Math.max(n, Number(m[1]) - 1)
     }
-    return Math.min(n, FINALE.ng.max)
+    n = Math.min(n, FINALE.ng.max)
+    // The chapter picked in the Create Lobby panel (Chapter N = level N - 1), if unlocked.
+    return RUN.chapter ? Math.min(n, RUN.chapter - 1) : n
   } catch {
     return 0
   }
