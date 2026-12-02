@@ -14,7 +14,7 @@ import { ATTACKS, CAMPS, HAZARDS, SHOP_ITEMS, WORKSHOP } from '../config.js'
 import { addCash, addItem } from '../economy.js'
 import { origin } from '../origin.js'
 import { CAMP_LIST, stationLocal, stationRoute } from './routepath.js'
-import { areaNum } from './areas.js'
+import { dangerAt } from './areas.js'
 import { campState, floorAt, liveCamps } from './campprops.js'
 import { bounty } from './bounty.js'
 import { run } from './runstats.js'
@@ -45,7 +45,7 @@ export function createCamps({ trip, hud, sfx, combat, hazards }) {
         looted: new Set(),
         bandits: Array.from({ length: st.bandits }, (_, i) => {
           const p = posts[i % posts.length]
-          return { a: p.a, c: p.c, post: p, hp: B.hp * areaNum(st.z, 'danger') * enemyScale(), max: B.hp * areaNum(st.z, 'danger') * enemyScale(), mode: 'post', hitT: 0, downT: 0, walk: 0, face: Math.PI / 2 }
+          return { a: p.a, c: p.c, post: p, hp: B.hp * dangerAt(st.z) * enemyScale(), max: B.hp * dangerAt(st.z) * enemyScale(), mode: 'post', hitT: 0, downT: 0, walk: 0, face: Math.PI / 2 }
         }),
       }
       campState.set(st.camp, s)
@@ -228,7 +228,7 @@ export function createCamps({ trip, hud, sfx, combat, hazards }) {
             const d = step(b, L.a, L.c, dt, 1.0)
             if (d < B.reach && b.hitT <= 0) {
               b.hitT = B.hitEvery
-              combat.damage(Math.round(B.damage * areaNum(st.z, 'danger') * enemyScale()))
+              combat.damage(Math.round(B.damage * dangerAt(st.z) * enemyScale()))
               sfx.punch(0.9)
             }
           } else if (b.mode !== 'post') {

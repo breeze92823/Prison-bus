@@ -1,0 +1,191 @@
+/* Team card (teamcard.js): the Create Lobby panel's brown checker box, small, on the right edge
+   so the yard stays in view. Relative sizes, 44px+ buttons, safe areas; on narrow screens it sits
+   above the hotbar, centred. */
+.tc {
+  --u: clamp(11px, 1.3vmin + 0.3vw, 15px);
+  position: fixed;
+  z-index: 40; /* under the Create Lobby panel and the shop panels */
+  right: max(12px, env(safe-area-inset-right, 0px));
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(calc(var(--u) * 21), 88vw);
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: var(--u);
+  color: #fff;
+  touch-action: manipulation;
+  user-select: none;
+  padding-top: calc(var(--u) * 1.4);
+}
+.tc[hidden] {
+  display: none;
+}
+.tc-h {
+  position: absolute;
+  top: 0;
+  left: calc(var(--u) * 1);
+  z-index: 1;
+  font-size: calc(var(--u) * 1.9);
+  font-weight: 700;
+  line-height: 1;
+  paint-order: stroke fill;
+  -webkit-text-stroke: calc(var(--u) * 0.3) #2a1b16;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.tc-box {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 0.5);
+  padding: calc(var(--u) * 1.3) calc(var(--u) * 0.9) calc(var(--u) * 0.9);
+  border: calc(var(--u) * 0.22) solid #2e1e19;
+  border-radius: calc(var(--u) * 1);
+  background:
+    repeating-conic-gradient(rgba(0, 0, 0, 0.07) 0 25%, transparent 0 50%) 0 0 / calc(var(--u) * 2.4) calc(var(--u) * 2.4),
+    color-mix(in srgb, #6e4c3f var(--panel-solid, 100%), transparent);
+  box-shadow: inset 0 0 0 calc(var(--u) * 0.18) rgba(255, 220, 190, 0.12), 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+.tc-host {
+  font-size: calc(var(--u) * 1.45);
+  font-weight: 700;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+.tc-mode {
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--u) * 0.45) calc(var(--u) * 0.7);
+  border: calc(var(--u) * 0.18) solid #241713;
+  border-radius: calc(var(--u) * 0.6);
+  background: #3b2722;
+}
+.tc-mode b {
+  font-size: calc(var(--u) * 1.2);
+  font-weight: 600;
+}
+.tc-mode span {
+  font-size: calc(var(--u) * 0.82);
+  line-height: 1.25;
+  opacity: 0.9;
+}
+.tc-mode.m-hardcore b {
+  color: #e2302c;
+}
+.tc-mode.m-quick b {
+  color: #2fc4ff;
+}
+.tc-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5em;
+  font-size: calc(var(--u) * 1.05);
+}
+.tc-row b {
+  color: #9fe7ff;
+}
+.tc-list {
+  list-style: none;
+  margin: 0;
+  padding: calc(var(--u) * 0.3) calc(var(--u) * 0.5);
+  max-height: min(30dvh, calc(var(--u) * 13));
+  overflow-y: auto;
+  border-radius: calc(var(--u) * 0.6);
+  background: rgba(0, 0, 0, 0.22);
+}
+.tc-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  min-height: 1.7em;
+  font-size: calc(var(--u) * 1.02);
+}
+.tc-list li span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tc-list li i {
+  width: 1.1em;
+  font-style: normal;
+  color: #ffd23a;
+  text-align: center;
+}
+.tc-list li small {
+  font-size: 0.75em;
+  color: #f2c230;
+}
+.tc-list li.me span {
+  font-weight: 700;
+}
+.tc-left {
+  text-align: center;
+  font-size: calc(var(--u) * 1.15);
+}
+.tc-left b {
+  color: #ffe066;
+  font-size: 1.3em;
+}
+.tc-btn {
+  min-height: max(46px, calc(var(--u) * 3.4));
+  border-radius: calc(var(--u) * 0.6);
+  font: inherit;
+  font-size: calc(var(--u) * 1.6);
+  font-weight: 700;
+  color: #fff;
+  cursor: pointer;
+  paint-order: stroke fill;
+  -webkit-text-stroke: calc(var(--u) * 0.14) rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 -5px 0 rgba(0, 0, 0, 0.25), 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+.tc-btn:active {
+  transform: translateY(2px);
+}
+.tc-join {
+  border: calc(var(--u) * 0.2) solid #0c3d12;
+  background: linear-gradient(#4bd14f, #1f9a28);
+}
+.tc-leave {
+  border: calc(var(--u) * 0.2) solid #4a0b0b;
+  background: linear-gradient(#e8322f, #b71b1b);
+}
+.tc-btn kbd {
+  font: inherit;
+  font-size: 0.6em;
+  opacity: 0.75;
+  margin-left: 0.3em;
+}
+body.touch-ui .tc-btn kbd {
+  display: none;
+}
+.tc-hint {
+  text-align: center;
+  font-size: calc(var(--u) * 0.8);
+  opacity: 0.75;
+}
+/* Narrow (portrait phones): centred, above the hotbar and the touch buttons. */
+@media (max-width: 640px) {
+  .tc {
+    right: 50%;
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(150px, 34vh, 260px));
+    transform: translateX(50%);
+    width: min(320px, 86vw);
+  }
+  .tc-list {
+    max-height: 18dvh;
+  }
+  .tc-mode span {
+    display: none;
+  }
+}
+/* Short (landscape phones): tighter, still on the right. */
+@media (max-height: 460px) and (min-width: 641px) {
+  .tc {
+    --u: clamp(9px, 2.2vmin, 12px);
+  }
+  .tc-mode span,
+  .tc-hint {
+    display: none;
+  }
+}

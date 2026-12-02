@@ -1,4 +1,4 @@
-/* Create Lobby panel (lobbysetup.js), after the user's reference: three brown checker
+/* Create Lobby panel (lobbysetup.js), after the user's reference: brown checker
    boxes with outlined titles, gold border on the picked card, green OKAY, red EXIT.
    Relative sizes, tap targets >= 44px, safe areas; stacks and scrolls on narrow screens. */
 .ls {
@@ -79,61 +79,12 @@
     color-mix(in srgb, #6e4c3f var(--panel-solid, 100%), transparent);
   box-shadow: inset 0 0 0 calc(var(--u) * 0.18) rgba(255, 220, 190, 0.12), 0 8px 22px rgba(0, 0, 0, 0.45);
 }
-.ls-chapters,
 .ls-modes {
   max-height: min(56dvh, calc(var(--u) * 30));
   overflow-y: auto;
   scrollbar-width: thin;
 }
 
-/* Chapter cards */
-.ls-chapter {
-  position: relative;
-  flex: none;
-  display: block;
-  padding: 0;
-  aspect-ratio: 16 / 9;
-  min-height: 44px;
-  border: calc(var(--u) * 0.25) solid #241713;
-  border-radius: calc(var(--u) * 0.8);
-  overflow: hidden;
-  background: #1c1512;
-  text-align: left;
-}
-.ls-chapter canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.ls-chapter.on {
-  border-color: #ffd23a;
-  box-shadow: 0 0 0 calc(var(--u) * 0.12) #fff2a8 inset;
-}
-.ls-ctext {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: calc(var(--u) * 1.6) calc(var(--u) * 0.9) calc(var(--u) * 0.6);
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
-  display: flex;
-  flex-direction: column;
-}
-.ls-ctext b {
-  font-size: calc(var(--u) * 1.55);
-  line-height: 1.05;
-  font-weight: 700;
-}
-.ls-ctext i {
-  font-style: normal;
-  font-size: calc(var(--u) * 0.9);
-  opacity: 0.95;
-}
-.ls-chapter.locked canvas,
-.ls-chapter.locked .ls-ctext {
-  filter: grayscale(0.7) brightness(0.35);
-}
 .ls-lock {
   position: absolute;
   inset: 0;
@@ -355,12 +306,8 @@
     max-width: 460px;
     flex: none;
   }
-  .ls-chapters,
   .ls-modes {
     max-height: none;
-  }
-  .ls-chapter {
-    aspect-ratio: 16 / 7;
   }
 }
 /* Short (landscape phones): tighter. */

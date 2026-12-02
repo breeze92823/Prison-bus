@@ -144,13 +144,6 @@
 .fin-yard {
   background: #2c6fd6;
 }
-.fin-next {
-  background: #24a148;
-}
-.fin-next[disabled] {
-  background: #3a3f4a;
-  cursor: default;
-}
 .fin-btn kbd {
   font: inherit;
   font-size: 0.75em;

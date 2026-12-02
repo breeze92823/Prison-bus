@@ -5,7 +5,7 @@ import { buildPads } from './pads.js'
 import { createEmitter, updateParticles } from './particles.js'
 
 // Assembles the lobby yard and owns its per-frame animation.
-//   deps: { sfx, onDepart(padIndex), leaderboardRows(kind) }
+//   deps: { sfx, leaderboardRows(kind), team() (team.js: what each bus pad is doing) }
 export function buildLobby(scene, preset, deps) {
   const ground = buildGround(scene, preset)
   const { towers, razor } = buildBuildings(scene)

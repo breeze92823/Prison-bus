@@ -27,6 +27,7 @@ import { clock } from '../clock.js'
 import { enemyScale } from '../runsetup.js'
 import { box, mat } from '../lobby/kit.js'
 import { DECK, CAGE_WELD } from './ridebus.js'
+import { dangerAt } from './areas.js'
 import { BUS } from '../lobby/bus.js'
 
 const A = ATTACKS
@@ -316,6 +317,7 @@ export function createCombat({ trip, hud, sfx, prisoners, onDeath }) {
       // Engineer class: the engine puts itself right a little on the road.
       if (engineerFix() && trip.state === 'trip') trip.condition.engine = Math.min(100, trip.condition.engine + (engineerFix() / 60) * dt)
       let prompt = null
+      const roadDanger = dangerAt(trip.focusZ) // agitation rises slowly on the easy early road, fast near the prison
       for (const x of prisoners.roster) {
         // A Mechanic aboard slowly puts the engine right.
         if (x.p.trait === 'mechanic') trip.condition.engine = Math.min(100, trip.condition.engine + (A.mechanicFix / 60) * dt)
@@ -326,7 +328,7 @@ export function createCombat({ trip, hud, sfx, prisoners, onDeath }) {
           const seat = trip.seatPoint(x.seat)
           const near = aboard && Math.hypot(px - seat.x, pz - seat.z) < A.near
           const rate = A.base + (near ? A.nearBoost : 0) + (stopped > A.stopFor ? A.longStop : 0)
-          f.agit = Math.min(1, f.agit + rate * rage * calmOf(x) * dt)
+          f.agit = Math.min(1, f.agit + rate * rage * calmOf(x) * roadDanger * dt)
           // Warning signs.
           if (f.agit > A.warn) {
             if (f.warned < 1) {

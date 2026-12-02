@@ -216,7 +216,6 @@ export const AUDIO = {
   storageKey: 'prisonbus.audio',
   maxVoices: COARSE_POINTER ? 10 : 18, // one-shots sounding at once
   ambience: 0.22, // wind + birds bed
-  engineRange: 30, // m an idling bus can be heard from
 }
 
 // --- Economy (economy.js) --------------------------------------------------------
@@ -255,22 +254,22 @@ export const ECONOMY = {
 }
 
 // --- Create Lobby panel (hud/lobbysetup.js, runsetup.js; lobby/pads.js opens it) -----
-// Stepping on a bus pad opens it: the chapter (Chapter N = Route N; the next one unlocks
-// by finishing the one before, FINALE New Game+), max players, friends only, the bus skin
-// (the lobby shop's equipped one) and the game mode. A mode's `road` scales the road's
-// length (read at load: a different road reloads the page on departure, like a chapter),
+// Stepping on a bus pad opens it: max players, friends only, the bus skin (the lobby shop's
+// equipped one) and the game mode. The game has one chapter (the road to the State Prison).
+// A mode's `road` scales the road's length (read at load: a different road reloads the page
+// on departure),
 // `enemies` x prisoners' and bandits' health and hits. Hardcore unlocks after one won round
 // (any arrival at the prison) and has no revives: knocked out = the run is over; clearing it
 // wins `reward`. Quick Mode is bought once, for Cash or Wins (never premium currency).
 export const LOBBY_SETUP = {
   storageKey: 'prisonbus.run.v1',
-  autostartKey: 'prisonbus.autostart', // sessionStorage: depart straight after a reload
-  players: { min: 1, max: 8, start: 4 },
-  chapters: [
-    { name: 'CHAPTER 1', desc: 'The road to the State Prison.', sky: ['#6fb6f2', '#cfe8ff'], land: '#5f9a4a' },
-    { name: 'CHAPTER 2', desc: 'Five months later.', sky: ['#24345e', '#d98a5a'], land: '#a8874f' },
-  ],
-  moreChapters: { desc: 'A new highway. A meaner road.', sky: ['#3d4f6e', '#e0b07a'], land: '#7a8a5a' },
+  autostartKey: 'prisonbus.autostart', // sessionStorage: depart straight after a reload (the ride's mode id)
+  players: { min: 1, max: 8, start: 4 }, // team size (backend TEAM_MAX = max)
+  // Team pads (team.js; the game server's pads.ts has the same timings for online play):
+  countdown: 15, // s from OKAY to departure, time for others to walk over and join (backend COUNTDOWN_MS)
+  fullCountdown: 3, // s at most once the team is full (backend FULL_COUNTDOWN_MS)
+  setupTime: 60, // s the host's Create Lobby panel stays up before the pad frees (backend SETUP_MS)
+  departedTime: 9, // s the bay stays empty after its bus leaves (backend DEPARTED_MS)
   modes: {
     normal: { name: 'NORMAL', desc: "The full road, as it's meant to be played.", road: 1, enemies: 1 },
     hardcore: { name: 'HARDCORE', desc: 'No revives: knocked out ends the run. Enemies 50% stronger. Win the Spiked Warden.', road: 1, enemies: 1.5, revives: false, reward: 'bus-armored', tag: 'HARDCORE' },
@@ -279,7 +278,7 @@ export const LOBBY_SETUP = {
   modeOrder: ['normal', 'hardcore', 'quick'],
 }
 // Progress is saved on the game server only, never kept in the browser. When the game reloads
-// the page itself (a new route), economy.keepForReload() leaves the state here for the
+// the page itself (Quick Mode's shorter road), economy.keepForReload() leaves the state here for the
 // next load, which takes it once (economy.js removes it). null on any other load.
 export const HANDOFF = (() => {
   try {
@@ -290,15 +289,22 @@ export const HANDOFF = (() => {
   }
 })()
 
-// The lobby choices saved last (read at load: the chapter and the road length shape the
-// route that gets built). A mode the progress at load cannot use falls back to normal;
-// `want` keeps the stored choice for when the server's save arrives (runsetup.js).
+// The lobby choices saved last (read at load: the road length shapes the route that gets
+// built). A mode the progress at load cannot use falls back to normal; `want` keeps the
+// stored choice for when the server's save arrives (runsetup.js). `ride` is the mode of a team
+// ride this page reloaded to start (the host's pick: a joiner rides it whether or not they own it),
+// and `road` the mode whose road length is built.
 export const RUN = (() => {
   const S = LOBBY_SETUP
-  const out = { chapter: 0, mode: 'normal', want: 'normal', maxPlayers: S.players.start, friendsOnly: false }
+  const out = { mode: 'normal', want: 'normal', ride: '', road: 'normal', maxPlayers: S.players.start, friendsOnly: false }
+  try {
+    const ride = globalThis.sessionStorage?.getItem(S.autostartKey) || ''
+    if (S.modes[ride]) out.ride = ride
+  } catch {
+    // No session storage: no ride to start.
+  }
   try {
     const r = JSON.parse(globalThis.localStorage?.getItem(S.storageKey) || 'null') ?? {}
-    if (Number.isInteger(r.chapter) && r.chapter >= 1) out.chapter = r.chapter
     if (S.modes[r.mode]) out.mode = out.want = r.mode
     if (out.mode === 'quick' && !(HANDOFF?.owned ?? []).includes(S.modes.quick.buy)) out.mode = 'normal'
     if (Number.isInteger(r.maxPlayers)) out.maxPlayers = Math.min(S.players.max, Math.max(S.players.min, r.maxPlayers))
@@ -306,6 +312,7 @@ export const RUN = (() => {
   } catch {
     // Blocked or corrupt storage: the defaults.
   }
+  out.road = out.ride || out.mode
   return out
 })()
 
@@ -332,7 +339,7 @@ export const HUNGER = {
     chocolate: { name: 'Chocolate Bar', hunger: 20 },
     sandwich: { name: 'Sandwich', hunger: 32 },
   },
-  startFood: {}, // in a fresh save's bag: no food, it has to be bought or found
+  startFood: { sandwich: 2, water: 2 }, // in a fresh save's bag: enough to reach the first diner without worry
 }
 
 // --- Bus fuel (level/fuel.js), in US gallons like the pumps ----------------------------
@@ -561,9 +568,9 @@ export const CAMPS = {
   ],
 }
 export const HAZARDS = {
-  start: 7000,
-  // The area's `danger` (AREAS) scales these: hazards come danger x as often, tolls x danger,
-  // +1 bandit from danger 1.4, bandits' hp and hits x danger.
+  start: 10000, // m of easy road before the first roadblock (spikes start at 0.6 of it)
+  // The road's `danger` (DIFFICULTY) scales these: hazards come danger x as often, tolls x danger,
+  // -1 bandit under DIFFICULTY.fewerBelow, +1 from moreFrom, bandits' hp and hits x danger.
   roadblockEvery: 9000,
   // Rockslides (areas with `rocks`): boulders across one lane every `rocksEvery` m; the bus
   // cannot drive through them (steer round on the other lane).
@@ -1013,7 +1020,7 @@ export const TRIP = {
 }
 // Derived: m of road from the gate to the prison gate, what the trip bar calls it,
 // and the checkpoint fractions (one every `checkpointEvery` m, none in the last 400 m).
-TRIP.length = Math.round(TRIP.drive.maxSpeed * 60 * TRIP.minutes * LOBBY_SETUP.modes[RUN.mode].road) // Quick Mode: half the road
+TRIP.length = Math.round(TRIP.drive.maxSpeed * 60 * TRIP.minutes * LOBBY_SETUP.modes[RUN.road].road) // Quick Mode: half the road
 TRIP.displayMiles = Math.round(TRIP.length / 1609)
 TRIP.checkpoints = []
 for (let d = TRIP.checkpointEvery; d < TRIP.length - 400; d += TRIP.checkpointEvery) TRIP.checkpoints.push(d / TRIP.length)
@@ -1108,8 +1115,7 @@ const FARMLAND = {
   haze: { color: '#a9e2ff', k: 0 }, peaks: { h: 150, mesa: 0, color: '#93acbb' },
   hills: 1, pass: 0, potholes: 1,
 }
-// Each area also sets `danger` (road hazards: tolls, bandits, how often; GAME_DESIGN.md step 11),
-// `rocks` (0..1: rockslides happen here) and `weather` (weights for weather.js).
+// Each area also sets `rocks` (0..1: rockslides happen here) and `weather` (weights for weather.js).
 // --- Weather on the road (level/weather.js; GAME_DESIGN.md step 11) ---
 // Every `change` s (real time, rolled) the weather is drawn again from the area's weights
 // (AREAS weather) and fades over `fade` s. A kind: `overcast` (sky and light toward `color`),
@@ -1131,39 +1137,60 @@ export const WEATHER = {
     dust: { icon: '🌪', label: 'Dust storm', overcast: 0.5, fog: 0.3, grip: 0.92, dust: 1, color: '#c8a473', say: 'A dust storm blows across the desert.' },
   },
 }
+// --- Difficulty curve (level/areas.js dangerAt) --------------------------------------
+// One number, `danger`, says how hard the road is at a point. It starts well under 1 (the
+// first stretch is very easy) and climbs exponentially toward the prison:
+//   danger(f) = min + (max - min) * (e^(k f) - 1) / (e^k - 1),  f = 0 at the gate .. 1 at the prison
+// With min 0.45, max 2.2, k 2.6: 0.45 at the gate, 0.58 a quarter in, 0.82 half way, 1.3 at
+// three quarters, 2.2 at the prison (its average over the road is ~1, so a whole run earns
+// about what it did with the old stepped area danger).
+// It scales: how often roadblocks and spike strips come (/ danger), tolls and camp bounties
+// (x danger), bandits' health and hits (x danger; one bandit fewer under `fewerBelow`, one more
+// from `moreFrom`), how fast prisoners get agitated (x danger at the bus), how often the
+// dangerous traits turn up at a police station (their weight x danger ^ `traitPow`), how
+// often thieves strike, and the pay: per-mile and checkpoint pay x (1 - payK + payK x danger).
+export const DIFFICULTY = {
+  min: 0.45,
+  max: 2.2,
+  k: 2.6,
+  fewerBelow: 0.7,
+  moreFrom: 1.4,
+  traitPow: 1.5,
+  payK: 0.5, // hazard pay: 0.72x at the gate .. 1.6x at the prison
+}
 export const AREAS = {
   blend: 1500,
   list: [
-    { name: 'farmland', label: 'Farmland', at: 0, ...FARMLAND, danger: 1, rocks: 0, weather: { clear: 0.62, rain: 0.28, fog: 0.1 } },
+    { name: 'farmland', label: 'Farmland', at: 0, ...FARMLAND, rocks: 0, weather: { clear: 0.62, rain: 0.28, fog: 0.1 } },
     {
       name: 'forest', label: 'Pine Forest', at: 16, ground: '#4c9140', steep: '#7a6750', relief: 1.4, ridge: 1.3, density: 1, spread: 0.7,
       plants: { pine: 0.82, round: 0.12, dead: 0.04, bush: 0.06, rock: 0.06 }, rock: '#85827c', bush: '#3f7a35', fences: 0.2,
       haze: { color: '#bfdcdc', k: 0.35 }, peaks: { h: 250, mesa: 0, color: '#7f9aa8' },
-      danger: 1.15, rocks: 0, weather: { clear: 0.45, rain: 0.35, fog: 0.2 }, hills: 1.25, pass: 0, potholes: 0.8,
+      rocks: 0, weather: { clear: 0.45, rain: 0.35, fog: 0.2 }, hills: 1.25, pass: 0, potholes: 0.8,
     },
     {
       name: 'mountains', label: 'Mountains', at: 33, ground: '#7f9466', steep: '#8a847c', relief: 2.2, ridge: 1.9, density: 0.55, spread: 0.9,
       plants: { pine: 0.55, rock: 0.35, dead: 0.08, bush: 0.06 }, rock: '#8d8a86', bush: '#5f7a4a', fences: 0.1,
       haze: { color: '#c9d6e3', k: 0.35 }, peaks: { h: 430, mesa: 0, color: '#8f9fb0' },
-      danger: 1.3, rocks: 1, weather: { clear: 0.4, fog: 0.25, rain: 0.2, storm: 0.15 }, hills: 1.65, pass: 1, potholes: 1.3,
+      rocks: 1, weather: { clear: 0.4, fog: 0.25, rain: 0.2, storm: 0.15 }, hills: 1.65, pass: 1, potholes: 1.3,
     },
     {
       name: 'desert', label: 'Desert', at: 50, ground: '#e6cb93', steep: '#c48d63', relief: 0.55, ridge: 0.75, density: 0.42, spread: 1.5,
       plants: { cactus: 0.34, bush: 0.36, rock: 0.24, dead: 0.06 }, rock: '#ba8e6b', bush: '#8c8448', fences: 0.12,
       haze: { color: '#f2dfba', k: 0.55 }, peaks: { h: 220, mesa: 0.85, color: '#cfa88c' },
-      danger: 1.45, rocks: 0, weather: { clear: 0.68, dust: 0.32 }, hills: 0.6, pass: 0, potholes: 1.6,
+      rocks: 0, weather: { clear: 0.68, dust: 0.32 }, hills: 0.6, pass: 0, potholes: 1.6,
     },
     {
       name: 'scrub', label: 'Dry Hills', at: 70, ground: '#aab25f', steep: '#a8865e', relief: 0.95, ridge: 0.9, density: 0.4, spread: 1.15,
       plants: { round: 0.32, pine: 0.1, bush: 0.36, rock: 0.16, dead: 0.06 }, rock: '#a09584', bush: '#77803f', fences: 0.8,
       haze: { color: '#dbe6d2', k: 0.25 }, peaks: { h: 175, mesa: 0.3, color: '#a5aeac' },
-      danger: 1.55, rocks: 0, weather: { clear: 0.5, rain: 0.28, storm: 0.22 }, hills: 1.15, pass: 0, potholes: 1.4,
+      rocks: 0, weather: { clear: 0.5, rain: 0.28, storm: 0.22 }, hills: 1.15, pass: 0, potholes: 1.4,
     },
     {
       name: 'frozen', label: 'Frozen Pass', at: 82, ground: '#e8eef3', steep: '#b4bec8', relief: 1.9, ridge: 1.7, density: 0.5, spread: 1,
       plants: { pine: 0.62, dead: 0.18, rock: 0.2 }, rock: '#9aa3ad', bush: '#7d8f86', fences: 0.05,
       haze: { color: '#e6eef5', k: 0.5 }, peaks: { h: 400, mesa: 0, color: '#dfe8f0' },
-      danger: 1.7, rocks: 0.7, weather: { snow: 0.55, fog: 0.25, clear: 0.2 }, hills: 1.5, pass: 1, potholes: 1.8,
+      rocks: 0.7, weather: { snow: 0.55, fog: 0.25, clear: 0.2 }, hills: 1.5, pass: 1, potholes: 1.8,
     },
   ],
 }
@@ -1183,35 +1210,14 @@ export const STREAM = {
 
 // --- The end of the road (GAME_DESIGN.md step 12; level/finale.js, hud/finale.js) ---
 // At the prison: a payout of `base` + `perPrisoner` for each prisoner delivered + `perStar`
-// for each star (all x (1 + ng.pay x the New Game+ level)), and `wins[stars - 1]` Wins.
+// for each star, and `wins[stars - 1]` Wins.
 // Stars (1..5): 1 for arriving, +1 for `stars.prisoners`+ delivered, +1 with no knockouts or
 // faints, +1 with the engine and cage averaging `stars.condition`%+, +1 inside
-// `stars.fastHours` game hours. New Game+ (Route 2, 3...): another highway (STREAM.seed +
-// ng.seed per level), area danger x (1 + ng.danger per level), pay up ng.pay per level;
-// upgrades, cash and items carry over. The level is the save's `claimed` 'route-N' (N = 2..).
+// `stars.fastHours` game hours. There is one road (no New Game+): every ride is this one.
 export const FINALE = {
   base: 600,
   perPrisoner: 450,
   perStar: 300,
   wins: [2, 3, 5, 7, 10],
   stars: { prisoners: 4, condition: 60, fastHours: 64 },
-  ng: { danger: 0.2, pay: 0.25, seed: 101, max: 9 },
 }
-// The New Game+ level (0 = Route 1), read from the progress handed over by a reload before the
-// route is built (routepath.js and areas.js use it at load): changing route reloads the page.
-// Any other load builds Route 1; a later chapter is picked once the server's save is in.
-export const NG_LEVEL = (() => {
-  try {
-    let n = 0
-    for (const id of HANDOFF?.claimed ?? []) {
-      const m = /^route-(\d+)$/.exec(id)
-      if (m) n = Math.max(n, Number(m[1]) - 1)
-    }
-    n = Math.min(n, FINALE.ng.max)
-    // The chapter picked in the Create Lobby panel (Chapter N = level N - 1), if unlocked.
-    return RUN.chapter ? Math.min(n, RUN.chapter - 1) : n
-  } catch {
-    return 0
-  }
-})()
-STREAM.seed += NG_LEVEL * FINALE.ng.seed

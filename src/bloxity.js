@@ -158,6 +158,17 @@ export function getPfp() {
   }
 }
 
+// The signed-in player's Bloxity friends ([] for guests, offline or a blocked SDK): a Friends Only
+// team sends their ids to the game server, which lets only those accounts join (team.js).
+export async function getFriends() {
+  try {
+    const list = await sdk()?.social?.getFriends?.()
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
 // --- Init ---------------------------------------------------------------
 let initialised = false
 

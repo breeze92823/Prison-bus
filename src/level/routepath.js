@@ -1,5 +1,5 @@
-import { CAMPS, HAZARDS, NG_LEVEL, POTHOLES, SIDEROADS, STATIONS, STOPS, STREAM, TERRAIN, TRIP } from '../config.js'
-import { areaNum } from './areas.js'
+import { CAMPS, DIFFICULTY, HAZARDS, POTHOLES, SIDEROADS, STATIONS, STOPS, STREAM, TERRAIN, TRIP } from '../config.js'
+import { areaNum, dangerAt } from './areas.js'
 import { mulberry32 } from '../textures.js'
 
 // The road's path and layout as pure math (no Three): the centreline, the road
@@ -184,6 +184,15 @@ LOT_LAYOUTS.police = {
     { a0: 35, a1: 41, c0: -38, c1: -22 },
   ],
 }
+// The fence stopprops.js draws: along the back, and down both sides to c = -16.
+{
+  const { back, half, blocks } = LOT_LAYOUTS.police
+  blocks.push(
+    { a0: -half + 0.5, a1: half - 0.5, c0: -999, c1: -back + 1.5 },
+    { a0: -half + 0.5, a1: -half + 1.5, c0: -999, c1: -16 },
+    { a0: half - 1.5, a1: half - 0.5, c0: -999, c1: -16 },
+  )
+}
 // A bandit camp (after the user's reference shots): a plank palisade with a gate (tall
 // posts hung with red cloth) round a dirt yard: a shed under a blue tarp, an A-frame canvas
 // tent, a small green tent, a fire pit with benches, barrels and crates; stepping stones
@@ -244,11 +253,9 @@ const flatK = (z, st) => 1 - smooth(st.lot.len / 2 + 20, st.lot.len / 2 + 20 + S
 // All the stops, sorted by z. Fuel stations first claim their spots, then the diners and
 // garages, each kept STOPS.spacing m from those already placed.
 export const STATION_LIST = []
-// New Game+ routes move every stop up to STATIONS.search m (Route 1 keeps its layout).
-const stopRand = mulberry32(STREAM.seed + 991)
 function placeStop(kind, frac, index, count) {
   const lot = LOT_SIZE[kind]
-  const z0 = G.z + frac * L + (NG_LEVEL ? (stopRand() * 2 - 1) * STATIONS.search : 0)
+  const z0 = G.z + frac * L
   let best = null
   let bestBend = Infinity
   for (let z = z0 - STATIONS.search; z <= z0 + STATIONS.search; z += 25) {
@@ -291,8 +298,9 @@ export const CAMP_LIST = STATION_LIST.filter((st) => st.kind === 'camp' || st.ki
     const [n0, n1] = CAMPS.bandits[st.kind]
     const [b0, b1] = CAMPS.bounty[st.kind]
     st.camp = i
-    st.bandits = n0 + Math.floor(r() * (n1 - n0 + 1))
-    st.bounty = Math.round((b0 + (b1 - b0) * t) / 10) * 10
+    const d = dangerAt(st.z)
+    st.bandits = Math.max(2, n0 + Math.floor(r() * (n1 - n0 + 1)) - (d < DIFFICULTY.fewerBelow ? 1 : 0))
+    st.bounty = Math.round(((b0 + (b1 - b0) * t) * d) / 10) * 10
   })
 }
 // The stop whose z is within d m of z (they are kilometres apart), or null.
@@ -350,7 +358,9 @@ export function lotDrivable(x, z) {
   stationLocal(st, x, z, lotTmp)
   const { a, c } = lotTmp
   const Y = st.layout
-  if (Math.abs(a) > Y.half - 1 || c > 0 || c < -Y.back + 1.5) return false
+  if (c > 0) return false
+  // Only what really stands there is solid (the layout's blocks): a margin round the lot
+  // would be an invisible wall across the road at both its ends.
   for (const b of Y.blocks) {
     if (b.r !== undefined) {
       if (Math.hypot(a - b.a, c - b.c) < b.r) return false
@@ -690,16 +700,16 @@ export const HAZARD_LIST = []
     const u1 = full ? TRIP.roadHalf : lane < 0 ? -0.4 : TRIP.roadHalf
     HAZARD_LIST.push({ kind: 'spikes', z, u0, u1, full, index: HAZARD_LIST.length })
   }
-  // The area's danger: hazards come that much more often, dearer and better manned.
-  const danger = (z) => areaNum(z, 'danger')
+  // The road's danger (DIFFICULTY): hazards come that much more often, dearer and better manned.
+  const danger = dangerAt
   for (let z = G.z + HZ.start; z < roadEnd; z += (HZ.roadblockEvery + (r() * 2 - 1) * HZ.jitter) / danger(z)) {
     let at = z
     for (let k = 0; k < 12 && !ok(at); k++) at += 230
     if (!ok(at)) continue
     const t = (at - G.z) / L
     const d = danger(at)
-    const n = HZ.bandits[0] + Math.floor(r() * (HZ.bandits[1] - HZ.bandits[0] + 1)) + (d >= 1.4 ? 1 : 0)
-    HAZARD_LIST.push({ kind: 'roadblock', z: at, bandits: n, danger: d, toll: Math.round(((HZ.toll[0] + (HZ.toll[1] - HZ.toll[0]) * t) * d) / 10) * 10, index: HAZARD_LIST.length })
+    const n = HZ.bandits[0] + Math.floor(r() * (HZ.bandits[1] - HZ.bandits[0] + 1)) + (d >= DIFFICULTY.moreFrom ? 1 : 0) - (d < DIFFICULTY.fewerBelow ? 1 : 0)
+    HAZARD_LIST.push({ kind: 'roadblock', z: at, bandits: Math.max(1, n), danger: d, toll: Math.round(((HZ.toll[0] + (HZ.toll[1] - HZ.toll[0]) * t) * d) / 10) * 10, index: HAZARD_LIST.length })
     if (r() < HZ.beforeBlock) strip(at - (HZ.beforeGap[0] + r() * (HZ.beforeGap[1] - HZ.beforeGap[0])), r() < HZ.fullWidth)
   }
   for (let z = G.z + HZ.start * 0.6; z < roadEnd; z += (HZ.spikesEvery + (r() * 2 - 1) * HZ.jitter) / danger(z)) {

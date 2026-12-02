@@ -11,18 +11,17 @@ import { createEmitter } from './particles.js'
 // it, facing the teleport gate (a glowing field across the north of the yard),
 // an overhead gantry sign and a floating status board.
 //
-// Stepping on a pad opens the Create Lobby panel (state 'setup', deps.onPadEnter); OKAY
-// (`confirm`) starts a countdown; when it ends the bus sounds its horn, drives into the
-// teleport field and vanishes in a flash, and a fresh bus materialises in its bay a few
-// seconds later. EXIT (`cancel`) or leaving the pad cancels; after an EXIT the pad waits
-// for the player to step off before it opens the panel again.
+// What each pad is doing comes from the team pads (team.js, which follows the game server's
+// pads.ts, or runs the player's own pad locally offline): open, setup (the host has the Create
+// Lobby panel up), count (the team is open to join; the board counts down) and departed. Here it
+// is only drawn: the board, and when a pad departs the bus sounds its horn, drives into the
+// teleport field and vanishes in a flash, and a fresh bus materialises once the pad is open again.
 export const PAD_X = [-32, -16, 0, 16, 32]
 export const PAD_Z = -44
 const BUS_Z = -61 // bus centre (it faces -Z; its tail stops short of the pad)
 const FIELD_Z = -100 // the teleport field
 const FIELD_H = 6 // taller than the bus
 export const PAD_HALF = 3
-const COUNTDOWN = 8 // s
 
 function gantrySign() {
   return canvasTexture(512, 112, (ctx, w, h) => {
@@ -59,30 +58,29 @@ function gantrySign() {
   })
 }
 
-// Status board above a pad: OPEN / count, or a countdown.
+// Status board above a pad: what the pad is doing, how many are in its team, a countdown.
+// info: { max, count, friends, host }.
 function statusTexture() {
   const c = document.createElement('canvas')
   c.width = 512
   c.height = 200
   const t = new CanvasTexture(c)
   t.colorSpace = SRGBColorSpace
-  // info: { max, friends } from the Create Lobby panel.
-  t.userData.draw = (state, n, info = { max: 4, friends: false }) => {
-    const seats = `${state === 'open' ? 0 : 1}/${info.max}${info.friends ? ' · Friends only' : ''}`
+  const short = (name) => (name.length > 14 ? `${name.slice(0, 13)}…` : name)
+  t.userData.draw = (state, n, info = { max: 4, count: 0, friends: false, host: '' }) => {
+    const seats = `${info.count}/${info.max}${info.friends ? ' · Friends only' : ''}`
     const ctx = c.getContext('2d')
     ctx.clearRect(0, 0, c.width, c.height)
     if (state === 'open') {
       signText(ctx, 'OPEN', 256, 64, 86, { fill: '#ffffff', stroke: '#101218', line: 12 })
       signText(ctx, 'Step on to create a lobby', 256, 140, 34, { fill: '#e8eef6', stroke: '#101218', line: 8 })
-      signText(ctx, seats, 256, 182, 28, { fill: '#9fe7ff', stroke: '#101218', line: 6 })
     } else if (state === 'count') {
-      signText(ctx, 'Starting in', 256, 50, 44, { fill: '#ffe066', stroke: '#101218', line: 8 })
-      signText(ctx, String(n), 256, 128, 104, { fill: '#ffffff', stroke: '#101218', line: 14 })
-      signText(ctx, seats, 256, 184, 28, { fill: '#9fe7ff', stroke: '#101218', line: 6 })
+      signText(ctx, `Starting in ${n}`, 256, 56, 64, { fill: '#ffe066', stroke: '#101218', line: 12 })
+      signText(ctx, `${short(info.host || 'Player')}'s team`, 256, 126, 40, { fill: '#ffffff', stroke: '#101218', line: 9 })
+      signText(ctx, `${seats} · step on to join`, 256, 180, 28, { fill: '#9fe7ff', stroke: '#101218', line: 6 })
     } else if (state === 'setup') {
-      signText(ctx, 'SETTING UP', 256, 78, 72, { fill: '#ffe066', stroke: '#101218', line: 12 })
-      signText(ctx, 'Choosing chapter & mode…', 256, 146, 34, { fill: '#e8eef6', stroke: '#101218', line: 8 })
-      signText(ctx, seats, 256, 186, 28, { fill: '#9fe7ff', stroke: '#101218', line: 6 })
+      signText(ctx, 'SETTING UP', 256, 70, 72, { fill: '#ffe066', stroke: '#101218', line: 12 })
+      signText(ctx, `${short(info.host || 'Player')} is choosing…`, 256, 140, 34, { fill: '#e8eef6', stroke: '#101218', line: 8 })
     } else {
       signText(ctx, 'DEPARTED', 256, 90, 72, { fill: '#ffb04a', stroke: '#101218', line: 12 })
       signText(ctx, 'Next bus arriving…', 256, 160, 34, { fill: '#e8eef6', stroke: '#101218', line: 8 })
@@ -92,8 +90,11 @@ function statusTexture() {
   return t
 }
 
-export function buildPads(scene, { onDepart, onPadEnter, onPadLeave, lobbyInfo, sfx }) {
-  const info = () => lobbyInfo?.() ?? { max: 4, friends: false }
+// deps.team(): the team pads (team.js): { pad(i) -> { phase, max, count, friendsOnly, hostName,
+// departAt }, now(), joined }.
+export function buildPads(scene, { team, sfx }) {
+  const idle = { phase: 'open', max: 4, count: 0, friendsOnly: false, hostName: '', departAt: 0 }
+  const padOf = (i) => team?.()?.pad(i) ?? idle
   const g = new Group()
   const dark = mat('#22252b', { roughness: 0.8 })
   const steel = mat('#2b2e34', { roughness: 0.5, metalness: 0.6 })
@@ -183,7 +184,7 @@ export function buildPads(scene, { onDepart, onPadEnter, onPadLeave, lobbyInfo, 
     scene.add(bus.root)
     // Floating status board above the pad.
     const tex = statusTexture()
-    tex.userData.draw('open', 0, info())
+    tex.userData.draw('open', 0)
     const board = new Mesh(new PlaneGeometry(7.6, 2.97), new MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }))
     board.position.set(x, 5.2, PAD_Z)
     board.renderOrder = 6
@@ -202,7 +203,7 @@ export function buildPads(scene, { onDepart, onPadEnter, onPadLeave, lobbyInfo, 
       colorB: '#2fa0ff',
       glow: 2.5,
     })
-    return { x, bus, tex, board, motes, state: 'open', waitOff: false, timer: 0, shown: -1, z: BUS_Z, speed: 0, collider: busCollider(x) }
+    return { x, bus, tex, board, motes, state: 'open', shown: '', timer: 0, z: BUS_Z, speed: 0, collider: busCollider(x) }
   })
 
   // Parked buses are solid; the collider is removed while the bay is empty.
@@ -212,95 +213,44 @@ export function buildPads(scene, { onDepart, onPadEnter, onPadLeave, lobbyInfo, 
     return addFixed(RAPIER.ColliderDesc.cuboid((BUS.W / 2) * S, (BUS.roof / 2) * S, (len / 2) * S), { x, y: (BUS.roof / 2) * S, z: BUS_Z - ((BUS.hood.z1 + BUS.z0) / 2) * S })
   }
 
-  function setState(p, state) {
-    p.state = state
+  // The bus pulls out of its bay (its team has departed).
+  function leave(p) {
+    sfx.horn()
+    p.state = 'leaving'
     p.timer = 0
-    p.shown = -1
-    p.tex.userData.draw(state, COUNTDOWN, info())
+    p.speed = 0
+    if (p.collider) world.removeCollider(p.collider, true)
+    p.collider = null
   }
-  let infoKey = ''
 
   return {
-    // The Create Lobby panel's OKAY: the pad's countdown starts (if still in setup).
-    confirm(i) {
-      const p = pads[i]
-      if (p?.state !== 'setup') return
-      setState(p, 'count')
-      sfx.pad()
-    },
-    // EXIT: back to open; the pad waits until the player has stepped off.
-    cancel(i) {
-      const p = pads[i]
-      if (p?.state !== 'setup') return
-      p.waitOff = true
-      setState(p, 'open')
-    },
     // The pad the player stands on (index) or -1.
     padAt(pos) {
       if (Math.abs(pos.z - PAD_Z) > PAD_HALF || pos.y > 2) return -1
       for (let i = 0; i < pads.length; i++) if (Math.abs(pos.x - pads[i].x) <= PAD_HALF) return i
       return -1
     },
-    // Distance from a point to the nearest idling bus (for the engine sound).
-    nearestBus(pos) {
-      let best = Infinity
-      for (const p of pads) {
-        if (p.state === 'gone') continue
-        best = Math.min(best, Math.hypot(pos.x - p.x, pos.z - p.z))
-      }
-      return best
-    },
     update(dt, time, playerPos, camera) {
       fieldTex.offset.x = (time * 0.05) % 1
       fieldMat.opacity = 0.75 + Math.sin(time * 2.2) * 0.15
-      const on = this.padAt(playerPos)
-      // Max players / friends only changed: redraw the open boards.
-      const inf = info()
-      const key = `${inf.max}|${inf.friends}`
-      const redraw = key !== infoKey
-      infoKey = key
+      const t = team?.()
+      const now = t?.now() ?? Date.now()
       for (let i = 0; i < pads.length; i++) {
         const p = pads[i]
+        const b = padOf(i)
+        const mine = t?.joined === i
         // Boards always face the camera around the vertical axis.
         p.board.rotation.y = Math.atan2(camera.position.x - p.board.position.x, camera.position.z - p.board.position.z)
-        if (on !== i) p.waitOff = false
-        if (redraw && (p.state === 'open' || p.state === 'setup')) p.tex.userData.draw(p.state, 0, inf)
-        if (p.state === 'open' && on === i && !p.waitOff) {
-          if (onPadEnter) {
-            setState(p, 'setup')
-            sfx.pad()
-            onPadEnter(i)
-          } else {
-            setState(p, 'count')
-            sfx.pad()
+        const parked = p.state === 'open' || p.state === 'setup' || p.state === 'count'
+        if (parked) {
+          if (b.phase === 'departed') leave(p)
+          else {
+            const next = b.phase === 'setup' || b.phase === 'count' ? b.phase : 'open'
+            if (next !== p.state && mine && next !== 'open') sfx.pad()
+            p.state = next
           }
-        } else if (p.state === 'setup') {
-          if (on !== i) {
-            setState(p, 'open')
-            onPadLeave?.(i)
-          }
-        } else if (p.state === 'count') {
-          if (on !== i) {
-            setState(p, 'open')
-            continue
-          }
-          p.timer += dt
-          const left = Math.max(0, Math.ceil(COUNTDOWN - p.timer))
-          if (left !== p.shown) {
-            p.shown = left
-            p.tex.userData.draw('count', left, inf)
-            if (left > 0 && left <= 3) sfx.tick(false)
-          }
-          if (p.timer >= COUNTDOWN) {
-            sfx.tick(true)
-            sfx.horn()
-            setState(p, 'leaving')
-            p.speed = 0
-            world.removeCollider(p.collider, true)
-            p.collider = null
-            onDepart(i)
-          }
-        } else if (p.state === 'leaving') {
+        }
+        if (p.state === 'leaving') {
           // Pull away, accelerating, into the field.
           p.timer += dt
           p.speed = Math.min(20, p.speed + 7 * dt)
@@ -313,29 +263,37 @@ export function buildPads(scene, { onDepart, onPadEnter, onPadLeave, lobbyInfo, 
             p.bus.root.visible = false
             p.state = 'gone'
             p.timer = 0
-            p.tex.userData.draw('gone')
           }
-        } else if (p.state === 'gone') {
-          p.timer += dt
-          if (p.timer > 4) {
-            // Materialise a fresh bus in the bay: grow in from a sliver with a flash.
-            p.z = BUS_Z
-            p.bus.root.position.z = BUS_Z
-            p.bus.root.visible = true
-            p.bus.root.scale.set(BUS_SCALE, 0.01, BUS_SCALE)
-            p.collider = busCollider(p.x)
-            flash.fire(p.x, 4, BUS_Z)
-            p.state = 'arriving'
-            p.timer = 0
-          }
+        } else if (p.state === 'gone' && b.phase !== 'departed') {
+          // Materialise a fresh bus in the bay: grow in from a sliver with a flash.
+          p.z = BUS_Z
+          p.bus.root.position.z = BUS_Z
+          p.bus.root.visible = true
+          p.bus.root.scale.set(BUS_SCALE, 0.01, BUS_SCALE)
+          p.collider = busCollider(p.x)
+          flash.fire(p.x, 4, BUS_Z)
+          p.state = 'arriving'
+          p.timer = 0
         } else if (p.state === 'arriving') {
           p.timer += dt
           const k = Math.min(1, p.timer / 0.6)
           p.bus.root.scale.set(BUS_SCALE, BUS_SCALE * (1 - (1 - k) * (1 - k) * (1 - k)), BUS_SCALE)
           if (k >= 1) {
             p.bus.root.scale.setScalar(BUS_SCALE)
-            setState(p, 'open')
+            p.state = 'open'
           }
+        }
+
+        // The board: redrawn only when what it says changes. The team's own players hear the
+        // last three seconds tick down.
+        const board = p.state === 'leaving' || p.state === 'gone' || p.state === 'arriving' ? 'gone' : p.state
+        const left = board === 'count' ? Math.max(0, Math.ceil((b.departAt - now) / 1000)) : 0
+        const info = { max: b.max || 4, count: b.count | 0, friends: !!b.friendsOnly, host: b.hostName || '' }
+        const key = `${board}|${left}|${info.max}|${info.count}|${info.friends}|${info.host}`
+        if (key !== p.shown) {
+          if (mine && board === 'count' && p.shown.startsWith('count|') && left > 0 && left <= 3) sfx.tick(false)
+          p.shown = key
+          p.tex.userData.draw(board, left, info)
         }
       }
     },

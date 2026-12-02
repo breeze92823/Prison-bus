@@ -26,6 +26,7 @@ import { origin } from '../origin.js'
 import { clock } from '../clock.js'
 import { BUS } from '../lobby/bus.js'
 import { HAZARD_LIST, crossOffset, groundY, lotDrivable } from './routepath.js'
+import { dangerAt } from './areas.js'
 import { CUTS, hazardState, liveHazards } from './hazardprops.js'
 import { campState } from './campprops.js'
 import { hasUpgrade, upgrade } from './upgrades.js'
@@ -446,7 +447,7 @@ export function createHazards({ trip, hud, sfx, menu, combat, prisoners }) {
         thiefT += dt
         if (thiefT >= H.thief.every) {
           thiefT = 0
-          if (Math.random() < H.thief.chance * (clock.night > 0.5 ? 2 : 1)) {
+          if (Math.random() < H.thief.chance * dangerAt(bus.z) * (clock.night > 0.5 ? 2 : 1)) {
             if (!trip.fuel.unlimited && trip.fuel.gallons > 3 && Math.random() < 0.6) {
               const lost = trip.fuel.gallons * H.thief.siphon
               trip.fuel.set(trip.fuel.gallons - lost)

@@ -35,7 +35,9 @@ import { createMap } from './level/map.js'
 import { createStops } from './level/stops.js'
 import { createMenu } from './hud/menu.js'
 import { createLobbySetup } from './hud/lobbysetup.js'
-import { needsReload, runMode, saveSetup, setup as runSetup } from './runsetup.js'
+import { needsReload, runMode, runModeId, saveSetup, setRideMode, setup as runSetup } from './runsetup.js'
+import { createTeam } from './team.js'
+import { createTeamCard } from './hud/teamcard.js'
 import { PAD_HALF, PAD_X, PAD_Z } from './lobby/pads.js'
 import { createReport } from './hud/report.js'
 import { createPrisoners } from './level/prisoners.js'
@@ -45,7 +47,7 @@ import { createCamps } from './level/camps.js'
 import { hasUpgrade } from './level/upgrades.js'
 import { createWeather } from './level/weather.js'
 import { createBusFx } from './level/busfx.js'
-import { LAST_ROUTE, ROUTE, nextRoute, payOut, score } from './level/finale.js'
+import { payOut, score } from './level/finale.js'
 import { run } from './level/runstats.js'
 import { createFinaleCard } from './hud/finale.js'
 import { busSkin } from './perks.js'
@@ -66,6 +68,8 @@ let roadMap = null
 let menu = null
 let lobbySetup = null // the Create Lobby panel a bus pad opens (hud/lobbysetup.js)
 let setupPad = -1 // the pad it was opened from
+let team = null // the team pads (team.js): who hosts and joins which bus
+let teamCard = null // the JOIN / team card (hud/teamcard.js)
 let prisoners = null
 let combat = null
 let hazards = null
@@ -161,26 +165,28 @@ document.body.appendChild(fade)
 let hud = null
 bloxity.loadingStep('Building the yard')
 const beforeLobby = new Set(scene.children)
-lobby = buildLobby(scene, preset, {
-  sfx,
-  leaderboardRows,
-  // Stepping on a pad opens the Create Lobby panel; walking off closes it.
-  onPadEnter(i) {
+// The team pads (team.js, the game server's pads.ts): the first player on a pad hosts it (the
+// Create Lobby panel), others join from the team card; when it leaves, everyone in the team rides
+// the host's mode. (Each of them still drives their own bus for now: the shared bus comes later.)
+team = createTeam({
+  toast: (text, kind) => hud?.toast(text, kind),
+  onHost(i) {
     setupPad = i
     lobbySetup?.open()
   },
-  onPadLeave: () => lobbySetup?.close(),
-  lobbyInfo: () => ({ max: runSetup.maxPlayers, friends: runSetup.friendsOnly }),
-  // The player's bus has gone through the gate: black out and take them to the workshop.
-  // A chapter or road length other than the one built at load reloads the page first
-  // (config.js reads them at load), then departs straight away (LOBBY_SETUP.autostartKey).
-  onDepart() {
+  onHostEnd: () => lobbySetup?.close(),
+  // The bus has gone through the gate: black out and take them to the workshop. A road length
+  // other than the one built at load (Quick Mode) reloads the page first (config.js reads it at
+  // load), then departs straight away in that mode (LOBBY_SETUP.autostartKey).
+  onDepart(ride) {
+    setRideMode(ride.mode)
+    if (ride.members.length > 1) hud?.toast(`Your team of ${ride.members.length} is off! For now each of you drives your own bus.`, 'good')
     fade.style.opacity = '1'
     if (needsReload()) {
       saveSetup()
       saveNow()
       try {
-        sessionStorage.setItem(LOBBY_SETUP.autostartKey, '1')
+        sessionStorage.setItem(LOBBY_SETUP.autostartKey, ride.mode)
       } catch {
         // No session storage: they land in the lobby and step on a pad again.
       }
@@ -195,6 +201,11 @@ lobby = buildLobby(scene, preset, {
       fade.style.opacity = '0'
     }, 900)
   },
+})
+lobby = buildLobby(scene, preset, {
+  sfx,
+  leaderboardRows,
+  team: () => team, // lobby/pads.js draws the pads from it
 })
 lobby.setDetail(preset)
 // Everything the lobby added to the scene, so it can be hidden while the player is away.
@@ -280,8 +291,7 @@ const trip = createTrip(workshop, rideBus, {
   onWarp(z) {
     route.prewarm(z)
   },
-  // At the prison gate: score the trip, pay it, show the results card; then home, or on
-  // to the next route (New Game+ rebuilds the highway: the page reloads).
+  // At the prison gate: score the trip, pay it, show the results card; then home.
   onArrive() {
     platform.death.cancel() // arrived while the death card was up: settle it first
     const result = score({ delivered: prisoners.roster.length, condition: trip.condition, hours: (gameClock.day - 1) * 24 + gameClock.hours })
@@ -289,21 +299,11 @@ const trip = createTrip(workshop, rideBus, {
     claimReward('round-won', [], 0) // unlocks Hardcore (runsetup.js)
     const mode = runMode()
     if (mode.reward && !owns(mode.reward)) {
-      claimReward(`${runSetup.mode}-win`, [mode.reward], 0)
+      claimReward(`${runModeId()}-win`, [mode.reward], 0)
       hud.toast(`${mode.name} cleared! You won the Spiked Warden bus. Equip it in BUS SKINS.`, 'good')
     }
     finaleCard.show(result, {
-      canNext: ROUTE < LAST_ROUTE,
-      onChoice(choice) {
-        if (choice === 'next' && nextRoute()) {
-          hud.toast(`Building Route ${ROUTE + 1}...`, 'good')
-          saveNow()
-          blackout(() => setTimeout(() => {
-            keepForReload()
-            location.reload()
-          }, 600), 700)
-          return
-        }
+      onChoice() {
         blackout(() => {
           trip.reset()
           setWorld('lobby')
@@ -323,6 +323,10 @@ function setWorld(next) {
   if (inLobby) resetOrigin() // the lobby is only ever seen at origin 0
   if (inLobby) lighting.setHaze(null, 0) // the road's area haze stays on the road
   if (inLobby) lighting.clearClock() // the lobby is always in daylight
+  if (inLobby) {
+    team?.landed() // back from a ride: on no pad, in no team
+    setRideMode(null) // a team ride's mode was the host's; the panel shows this player's own again
+  }
   gameClock.running = !inLobby
   for (const o of lobbyObjects) o.visible = inLobby
   if (!inLobby) remotes.clear()
@@ -498,21 +502,53 @@ stations = createStations({ scene, sfx, hud, trip })
 roadMap = createMap({ trip, sfx, onOpen: () => document.exitPointerLock?.() })
 // Diners and mechanic garages (stops.js) open their menus in this panel (hud/menu.js).
 menu = createMenu({ sfx })
-// The Create Lobby panel (bus pads): OKAY starts that pad's countdown, EXIT steps the player
-// back off it.
+// The Create Lobby panel (the host of a bus pad): OKAY opens the team and starts the countdown,
+// EXIT frees the pad and steps the player back off it.
+const stepOff = (i) => i >= 0 && teleport(PAD_X[i], 0.3, PAD_Z + PAD_HALF + 2.5, Math.PI)
 lobbySetup = createLobbySetup({
   sfx,
   hud,
   onOkay() {
     saveSetup()
-    lobby.pads.confirm(setupPad)
-    hud.toast(`${runMode().name} · Chapter ${runSetup.chapter}: stay on the pad to depart!`, 'good')
+    void team.create({ max: runSetup.maxPlayers, mode: runSetup.mode, friendsOnly: runSetup.friendsOnly })
+    hud.toast(runSetup.maxPlayers > 1 ? `${runMode().name}: your team is open. Stay on the pad to depart!` : `${runMode().name}: stay on the pad to depart!`, 'good')
   },
   onExit() {
-    lobby.pads.cancel(setupPad)
-    if (setupPad >= 0) teleport(PAD_X[setupPad], 0.3, PAD_Z + PAD_HALF + 2.5, Math.PI)
+    team.cancel()
+    stepOff(setupPad)
   },
 })
+// The team card: JOIN a team counting down on the pad you stand on, or LEAVE yours.
+teamCard = createTeamCard({
+  sfx,
+  busy: () => lobbySetup.isOpen || hud.isOpen() || !!menu?.isOpen,
+  onJoin: () => team.join(),
+  onLeave() {
+    const i = team.joined
+    team.leave()
+    stepOff(i)
+  },
+})
+// What the team card shows this frame (null = nothing).
+function teamView() {
+  if (where !== 'lobby' || lobbySetup.isOpen) return null
+  const i = team.joined >= 0 ? team.joined : team.offer
+  if (i < 0) return null
+  const b = team.pad(i)
+  if (b.phase !== 'count') return null // the host is still setting up: their panel is up
+  const m = LOBBY_SETUP.modes[b.mode] ?? LOBBY_SETUP.modes.normal
+  return {
+    kind: team.joined === i ? 'joined' : 'offer',
+    host: b.hostName,
+    modeId: LOBBY_SETUP.modes[b.mode] ? b.mode : 'normal',
+    mode: { name: m.name, desc: m.desc },
+    count: b.count,
+    max: b.max,
+    friends: !!b.friendsOnly,
+    left: Math.max(0, Math.ceil((b.departAt - team.now()) / 1000)),
+    members: team.members(i),
+  }
+}
 const stops = createStops({ trip, hud, sfx, hunger: { get value() { return hunger.value }, set: (v) => hunger.set(v) }, menu, tutorialActive: () => tutorial.active, onPolice: (st) => prisoners.atDoors(st), policeWaiting: (st) => prisoners.waitingAt(st) })
 // Police stations: Criminal Reports, prisoners seated in the bus, their pay (prisoners.js).
 const report = createReport({ sfx })
@@ -639,7 +675,7 @@ let timeScale = 1
 const routeDebug =
   import.meta.env.DEV && new URLSearchParams(location.search).get('debug') === 'route' ? createRouteDebug(renderer, { busZ: () => trip.busZ, chunks: () => route.stats(), origin: () => origin }) : null
 
-// Departing after a reload (a new chapter or road length): straight to the workshop once
+// Departing after a reload (another road length): straight to the workshop once
 // the avatar is in (or after a few seconds without it).
 try {
   if (sessionStorage.getItem(LOBBY_SETUP.autostartKey)) {
@@ -713,6 +749,8 @@ renderer.setAnimationLoop(() => {
   if (cutscene.active) cutscene.update(dt, camera)
   else if (!driving) updateCamera(camera, dt)
   if (where === 'lobby') {
+    team.stand(lobby.pads.padAt(p))
+    team.update()
     lobby.update(dt, elapsed, p, camera)
     remotes.update(dt, p)
     sendPose(p.x, p.y, p.z, player.facing, speed)
@@ -729,6 +767,7 @@ renderer.setAnimationLoop(() => {
   }
   held.update(playerGroup, dt)
   sendStatus(where !== 'lobby', heldId)
+  teamCard.show(teamView())
   // The day/night cycle runs on the road (not in the intro): the sun follows the clock.
   if (where === 'workshop') {
     if (!cutscene.active) gameClock.update(dt)
@@ -741,7 +780,7 @@ renderer.setAnimationLoop(() => {
   weather.update(dt, { active: where === 'workshop' && trip.onRoad && !cutscene.active, z: trip.focusZ, camera })
   lighting.update(dt, playerGroup.position)
   if (where === 'workshop') mountains.update(camera.position)
-  updateAmbience(dt, where === 'lobby' ? lobby.pads.nearestBus(p) : Infinity)
+  updateAmbience(dt)
 
   // Hunger: drains on the road (not in the lobby or the intro), faster when sprinting.
   const sprinting = !seated && player.grounded && inputState.sprint && speed > PHYSICS.walkSpeed + 0.3
