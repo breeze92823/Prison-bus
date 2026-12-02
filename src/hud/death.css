@@ -1,0 +1,86 @@
+/* The death card (death.js). Centred: Boxity's death-screen banners run along the edges. */
+.death {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
+  background: radial-gradient(circle, rgba(60, 8, 8, 0.7), rgba(0, 0, 0, 0.9));
+  font-family: Fredoka, system-ui, sans-serif;
+  touch-action: none;
+}
+.death[hidden] {
+  display: none;
+}
+.death-card {
+  box-sizing: border-box;
+  width: min(100%, 360px);
+  max-height: 100%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: clamp(14px, 3vmin, 22px);
+  text-align: center;
+  color: #fff;
+  background: color-mix(in srgb, #1b1f27 var(--panel-solid, 100%), transparent);
+  border: 3px solid #c9232a;
+  border-radius: 16px;
+}
+.death-title {
+  font-size: clamp(24px, 7vmin, 36px);
+  font-weight: 700;
+  color: #ff5a52;
+}
+.death-text,
+.death-note {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.death-note:empty {
+  display: none;
+}
+.death-bill {
+  font-size: 18px;
+  font-weight: 600;
+  color: #ffd75e;
+}
+.death-bill.waived {
+  color: #6fe36f;
+}
+.death-bill:empty {
+  display: none;
+}
+.death-card button {
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  font: 700 17px Fredoka, system-ui, sans-serif;
+  color: #fff;
+  cursor: pointer;
+}
+.death-card button[hidden] {
+  display: none;
+}
+.death-card button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.death-ad {
+  background: #2457c5;
+}
+.death-go {
+  background: #23a63c;
+}
+@media (max-height: 420px) {
+  .death-card {
+    gap: 6px;
+    padding: 10px 14px;
+  }
+  .death-card button {
+    min-height: 44px;
+  }
+}

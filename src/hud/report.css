@@ -1,0 +1,318 @@
+/* Criminal Report (report.js): a paper card. Relative sizes, tap targets >= 44px, safe areas. */
+.report {
+  position: fixed;
+  inset: 0;
+  z-index: 47;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  overflow-y: auto;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 12px calc(env(safe-area-inset-bottom, 0px) + 12px);
+  background: rgba(6, 8, 12, 0.6);
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+.report[hidden] {
+  display: none;
+}
+.rep-wrap {
+  width: min(96vw, 560px);
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: 'Fredoka', system-ui, sans-serif;
+}
+.rep-card {
+  position: relative;
+  padding: 0 0 10px;
+  background: #f4ecd8;
+  color: #2a241c;
+  border-radius: 6px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), inset 0 0 40px rgba(150, 120, 70, 0.25);
+  font-family: 'Courier New', Courier, monospace;
+  transform: rotate(-0.6deg);
+  overflow: hidden;
+}
+.rep-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  background: #2a3346;
+  color: #f4ecd8;
+  font-family: 'Fredoka', system-ui, sans-serif;
+}
+.rep-head span {
+  font-size: clamp(10px, 1.8vmin, 12px);
+  letter-spacing: 0.08em;
+  opacity: 0.8;
+}
+.rep-head b {
+  flex: 1;
+  text-align: right;
+  font-size: clamp(15px, 2.8vmin, 20px);
+  letter-spacing: 0.06em;
+  color: #ffd23a;
+}
+.rep-close {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 18px;
+  cursor: pointer;
+}
+.rep-top {
+  display: flex;
+  gap: 14px;
+  padding: 12px 14px 4px;
+}
+.rep-mug {
+  width: clamp(96px, 26vmin, 150px);
+  height: auto;
+  aspect-ratio: 4 / 5;
+  border: 3px solid #2a241c;
+  background: #cfd3d6;
+  flex: none;
+}
+.rep-id {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: clamp(13px, 2.3vmin, 16px);
+}
+.rep-id i {
+  display: block;
+  font-style: normal;
+  font-size: 0.75em;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #7a6a52;
+}
+.rep-id b {
+  font-weight: 700;
+  border-bottom: 1px dashed #b8a888;
+}
+.rep-sec {
+  margin: 8px 14px 4px;
+  font-weight: 700;
+  font-size: clamp(11px, 1.9vmin, 13px);
+  letter-spacing: 0.12em;
+  color: #8a2a1c;
+  border-bottom: 2px solid #2a241c;
+}
+.rep-hist {
+  width: calc(100% - 28px);
+  margin: 0 14px;
+  border-collapse: collapse;
+  font-size: clamp(12px, 2.2vmin, 15px);
+}
+.rep-hist th {
+  text-align: left;
+  font-size: 0.8em;
+  color: #7a6a52;
+  padding: 2px 4px;
+}
+.rep-hist td {
+  padding: 4px;
+  border-bottom: 1px dotted #b8a888;
+  vertical-align: top;
+}
+.rep-hist td:first-child,
+.rep-hist td:last-child {
+  white-space: nowrap;
+}
+.rep-notes {
+  margin: 4px 14px 0;
+  padding-left: 1.1em;
+  font-family: 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', cursive;
+  font-size: clamp(13px, 2.3vmin, 16px);
+  color: #1d3a8f;
+}
+.rep-notes li {
+  margin: 3px 0;
+}
+.rep-foot {
+  margin: 10px 14px 0;
+  padding-top: 6px;
+  border-top: 1px solid #b8a888;
+  text-align: center;
+  font-size: clamp(10px, 1.8vmin, 12px);
+  letter-spacing: 0.04em;
+  color: #7a6a52;
+}
+.rep-offer {
+  padding: 10px 14px;
+  text-align: center;
+  color: #fff;
+  font-size: clamp(14px, 2.6vmin, 18px);
+  background: rgba(16, 20, 30, 0.85);
+  border: 2px solid #f2c230;
+  border-radius: 10px;
+}
+.rep-offer b {
+  color: #7dff9a;
+}
+/* Restraints for this prisoner (RESTRAINTS): pick one before ACCEPT. */
+.rep-restraints {
+  display: flex;
+  gap: 6px;
+}
+.rep-rst {
+  flex: 1;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-radius: 10px;
+  background: rgba(16, 20, 30, 0.85);
+  color: #e4e8ef;
+  font: inherit;
+  cursor: pointer;
+}
+.rep-rst b {
+  font-size: clamp(12px, 2.2vmin, 15px);
+  font-weight: 600;
+}
+.rep-rst i {
+  font-style: normal;
+  font-size: clamp(11px, 1.9vmin, 13px);
+  color: #7dff9a;
+}
+.rep-rst.on {
+  border-color: #f2c230;
+  background: rgba(60, 50, 20, 0.9);
+}
+.rep-rst:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.rep-btns {
+  display: flex;
+  gap: 10px;
+}
+.rep-btn {
+  flex: 1;
+  min-height: 52px;
+  border: 0;
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 700;
+  font-size: clamp(16px, 3vmin, 20px);
+  color: #fff;
+  cursor: pointer;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.3), 0 4px 0 rgba(0, 0, 0, 0.35);
+}
+.rep-btn kbd {
+  font: inherit;
+  font-size: 0.75em;
+  padding: 0 0.35em;
+  margin-left: 0.3em;
+  background: rgba(255, 255, 255, 0.85);
+  color: #222;
+  border-radius: 0.25em;
+}
+.touch-ui .rep-btn kbd {
+  display: none;
+}
+.rep-accept {
+  background: linear-gradient(#4bd06a, #2b9a45);
+}
+.rep-accept:disabled {
+  background: #5b626e;
+  color: #c9ced6;
+  cursor: default;
+}
+.rep-decline {
+  background: linear-gradient(#e8574a, #b8322a);
+}
+.rep-btn:not(:disabled):active {
+  transform: scale(0.97);
+}
+.rep-count {
+  text-align: center;
+  color: #e4e8ef;
+  font-size: clamp(12px, 2vmin, 14px);
+  text-shadow: 0 1px 2px #000;
+}
+
+/* Combat (combat.js): a red flash when you are hit, and captions for the warning sounds. */
+.hurt-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 24;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(220, 20, 20, 0.55));
+}
+.hurt-flash.on {
+  animation: hurt-flash 0.5s ease-out;
+}
+@keyframes hurt-flash {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+.cue-caption {
+  position: fixed;
+  z-index: 23;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(120px, 22vmin, 190px));
+  transform: translateX(-50%);
+  max-width: 90vw;
+  padding: 0.3em 0.8em;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: clamp(13px, 2.3vmin, 18px);
+  font-style: italic;
+  color: #ffd9a8;
+  background: rgba(10, 12, 16, 0.6);
+  border-radius: 0.6em;
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+  text-align: center;
+}
+.cue-caption.on {
+  opacity: 1;
+}
+@media (orientation: portrait) {
+  .touch-ui .cue-caption {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 420px);
+  }
+}
+
+/* PRISONER PICKUP banner (prisoners.js), top centre under the trip bar, after the reference. */
+.pickup-banner {
+  position: fixed;
+  z-index: 23;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + clamp(150px, 25vh, 230px)); /* under the toasts */
+  transform: translateX(-50%);
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  pointer-events: none;
+  text-align: center;
+}
+.pickup-banner.on {
+  display: flex;
+}
+.pickup-banner b {
+  font-size: clamp(20px, 3.6vmin, 32px);
+  color: #ffc21a;
+  text-shadow: 0 3px 0 #3a1d00, 2px 0 0 #3a1d00, -2px 0 0 #3a1d00, 0 -2px 0 #3a1d00;
+  letter-spacing: 0.02em;
+}
+.pickup-banner span {
+  font-size: clamp(14px, 2.4vmin, 20px);
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 2px 0 #000, 1px 0 0 #000, -1px 0 0 #000;
+}

@@ -1,0 +1,139 @@
+/* Shop / service menu (menu.js): relative sizes, tap targets >= 44px, safe areas. */
+.menu {
+  position: fixed;
+  inset: 0;
+  z-index: 46;
+  display: grid;
+  place-items: center;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  background: rgba(6, 8, 12, 0.55);
+  font-family: 'Fredoka', system-ui, sans-serif;
+  color: #fff;
+  touch-action: manipulation;
+}
+.menu[hidden] {
+  display: none;
+}
+.menu-panel {
+  box-sizing: border-box;
+  width: min(94vw, 520px);
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, #1b1f27 var(--panel-solid, 100%), transparent);
+  border: 3px solid #f2c230;
+  border-radius: 14px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+.menu-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 10px 10px 10px 14px;
+  font-weight: 700;
+  font-size: clamp(16px, 3vmin, 22px);
+  background: #232833;
+}
+.menu-title {
+  flex: 1;
+  color: #f2c230;
+}
+.menu-cash {
+  font-size: 0.85em;
+  color: #7dff9a;
+  font-variant-numeric: tabular-nums;
+}
+.menu-close {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: #2c323d;
+  color: #fff;
+  font-size: 20px;
+  cursor: pointer;
+}
+.menu-body {
+  overflow-y: auto;
+  padding: 4px 12px 12px;
+  -webkit-overflow-scrolling: touch;
+}
+.menu-sec {
+  margin: 10px 0 4px;
+  font-size: clamp(12px, 2vmin, 14px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #9aa6b8;
+}
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.mr-icon {
+  width: 1.6em;
+  font-size: clamp(18px, 3vmin, 24px);
+  text-align: center;
+}
+.mr-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.mr-text b {
+  font-weight: 600;
+  font-size: clamp(14px, 2.4vmin, 17px);
+}
+.mr-text i {
+  font-style: normal;
+  font-size: clamp(12px, 2vmin, 14px);
+  color: #b9c2d0;
+}
+.mr-text i.note {
+  color: #ffb36a;
+}
+.mr-buy {
+  min-width: 84px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(#4bd06a, #2b9a45);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  font-size: clamp(14px, 2.4vmin, 16px);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.3), 0 3px 0 rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+.mr-buy.poor {
+  background: linear-gradient(#7d8594, #5b626e);
+}
+.mr-buy:disabled {
+  background: #333944;
+  color: #8a93a2;
+  box-shadow: none;
+  cursor: default;
+}
+.mr-buy:not(:disabled):active {
+  transform: scale(0.95);
+}
+.menu-foot {
+  padding: 0 14px 12px;
+  font-size: clamp(12px, 2vmin, 14px);
+  color: #9aa6b8;
+}
+.menu-foot:empty {
+  display: none;
+}
+.menu-row.shake {
+  animation: menu-shake 0.3s;
+}
+@keyframes menu-shake {
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}

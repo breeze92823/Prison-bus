@@ -1,0 +1,949 @@
+// Every tunable constant lives here; the rest of src/ holds no theme values.
+
+// --- Identity -------------------------------------------------------------
+export const GAME_SLUG = 'prison-bus' // slug registered on bloxity.io
+export const GAME_TITLE = 'Prison Bus'
+
+// Forces the Bloxity SDK and avatar CDN to be treated as unavailable (see .env.example).
+export const DEV_MODE = import.meta.env.VITE_DEV_MODE === 'true'
+
+// --- Game server (net.js, remotePlayers.js; backend ../Prison-bus-backend) -----------
+// Only the local dev server uses a fixed URL; built games ask the Bloxity matchmaker.
+export const SERVER_URL = import.meta.env.DEV ? import.meta.env.VITE_SERVER_URL_DEV || 'ws://localhost:2567' : ''
+export const NET = {
+  saveEvery: 5, // s: a changed save is sent at most this often (and when the tab hides or closes)
+  retry: 2, // s before the first reconnect; doubles after each failed resolve/join...
+  retryMax: 30, // ...up to this (the matchmaker can hold a cold start for ~45 s)
+  rejoin: 1, // s before resolving again after the room closed (e.g. its pod is being replaced)
+  replacedCode: 4100, // the server's close code for "this account joined elsewhere" (CLOSE_REPLACED)
+  poseHz: 10, // this player's pose is sent at most this often (skipped while standing still)
+  remoteLerp: 10, // 1/s: remote players ease toward their last pose
+  remoteFade: 130, // m: others are drawn within this
+  maxRemotes: 24, // nearest drawn at once (fewer on touch)
+  maxRemotesTouch: 12,
+  nearHide: 0.8, // m: closer than this a remote would fill the first-person view
+  labelHeight: 0.34, // m: name tag text
+  labelAt: 2.25, // m above the feet
+}
+
+// --- World (metres: +X east, +Z south, +Y up) -------------------------------
+export const GROUND_Y = 0
+// The lobby yard (lobby/*.js): a fenced asphalt yard. Bus pads to the north (-Z),
+// the prison gate to the south (+Z), the armory west, the garage + classes office east.
+export const YARD = {
+  minX: -66, maxX: 66, // fence lines
+  minZ: -120, maxZ: 70, // north fence (room for the big buses + teleport field), prison wall
+  fenceHeight: 5.2,
+  asphaltTile: 14, // m per asphalt texture tile
+}
+export const SPAWN = { x: 0, y: 0.05, z: -6 }
+// Every bus in the game (lobby pads + displays, the workshop wreck and ride bus) is
+// the bus.js model scaled by this. 1 = real-world size: ~11 m long, 2.5 m wide,
+// 3.2 m tall, floor 1.07 m up, 32 seats (2 + 2 benches). People are 1.8 m.
+export const BUS_SCALE = 1
+export const SPAWN_FACING = Math.PI // yaw the character faces on spawn (PI = toward -Z)
+
+// --- Player modes (modes.js) -------------------------------------------------
+// 'character' = third-person chase cam with the avatar on screen.
+// 'player' = first-person, the camera is the player's eyes and the avatar is hidden.
+// The game is first person only (the intro cutscene still films the avatar).
+export const MODES = ['player']
+export const START_MODE = 'player'
+
+// --- Physics (physics.js, player.js) ------------------------------------------
+export const PHYSICS = {
+  gravity: -22, // m/s^2 for dynamic bodies and the player
+  fixedStep: 1 / 60, // s per physics tick; rendering interpolates between ticks
+  maxSubSteps: 5, // a long frame never runs more ticks than this
+  walkSpeed: 5, // m/s (a brisk jog: first person in a real-size world)
+  sprintSpeed: 8, // m/s with Shift held
+  accel: 70, // m/s^2 toward the target velocity on the ground
+  airAccel: 22, // m/s^2 steering while airborne
+  decel: 60, // m/s^2 when no key is held
+  turnSpeed: 12, // rad/s the body turns toward its heading
+  jumpSpeed: 8.5, // m/s
+  coyoteTime: 0.1, // s after leaving a ledge a jump still counts
+  jumpBuffer: 0.12, // s a jump pressed before landing is remembered
+  stepHeight: 0.45, // m autostep
+  maxSlope: 50, // degrees the player can walk up
+  snapToGround: 0.4, // m the controller stays glued to downward steps and slopes
+  pushMass: 80, // kg the character weighs when shoving crates
+  killY: -6, // sank this far: respawn
+}
+export const PLAYER_DIMS = { radius: 0.3, height: 1.8 } // capsule the character controller moves (fits a real bus aisle and door)
+
+// --- Look ------------------------------------------------------------------
+export const RENDER = { exposure: 1.0 }
+export const FOG = { near: 140, far: 520 }
+// The two lighting moods lighting.js blends between (key N toggles).
+export const TIME_OF_DAY = {
+  transition: 2.5, // s to blend day <-> night
+  day: {
+    zenith: '#1576f0',
+    horizon: '#a9e2ff',
+    sunColor: '#fff4de',
+    // Sun + hemi + env together keep the pale sand (#eed39c) near its own tan;
+    // much more and ACES washes it (and the props) out to grey-white.
+    sunIntensity: 2.4,
+    sunElevation: 55, // degrees above the horizon
+    sunAzimuth: 35, // degrees, 0 = from +Z
+    hemiSky: '#e4f2ff',
+    hemiGround: '#8d8f94',
+    hemiIntensity: 0.8,
+    envIntensity: 0.45,
+    lampIntensity: 0,
+    stars: 0,
+    exposure: 0.95,
+  },
+  night: {
+    zenith: '#050b22',
+    horizon: '#24345e',
+    sunColor: '#9fb4ff', // the moon
+    sunIntensity: 0.55,
+    sunElevation: 38,
+    sunAzimuth: -60,
+    hemiSky: '#3a4c80',
+    hemiGround: '#1a1a22',
+    hemiIntensity: 0.35,
+    envIntensity: 0.25,
+    lampIntensity: 30,
+    stars: 1,
+    exposure: 1.15,
+  },
+  // Sunrise / sunset tint (clock.js drives it near the horizon): blended into the day mood.
+  dusk: {
+    zenith: '#3d5d9e',
+    horizon: '#f6a865',
+    sunColor: '#ffb070',
+    hemiSky: '#e6b892',
+  },
+}
+
+// --- Game clock (clock.js): the day/night cycle on the road (the lobby stays in daylight).
+// One full day takes `dayMinutes` real minutes (the ~60 min road sees two nights). The sun
+// rises at `sunrise` and sets at `sunset` (hours), peaking at `noonElevation` degrees and
+// crossing the sky from `riseAzimuth` to `setAzimuth`. Key N jumps ahead `skipHours`.
+export const CLOCK = {
+  dayMinutes: 30,
+  start: 8, // hour on arriving at the depot
+  sunrise: 6,
+  sunset: 19.5,
+  noonElevation: 62,
+  riseAzimuth: 100,
+  setAzimuth: -100,
+  twilight: 1.0, // hours either side of sunrise / sunset the light changes over
+  skipHours: 6,
+  faintHours: 3, // hours lost fainting from hunger
+}
+// Bus headlights (trip.js): a spot light on the nose that comes up as night falls.
+export const HEADLIGHTS = { intensity: 5000, distance: 170, angle: 0.5, penumbra: 0.55, y: 1.5, cabin: 14 } // cabin: the ceiling strip's light at night
+export const LIGHT = {
+  shadowRange: 40, // half-width of the sun's shadow box around the player
+  lampColor: '#ffb35c',
+  lampDistance: 22,
+}
+
+// Default (fallback) character look, used only when player.glb cannot load.
+export const CHARACTER_COLORS = { skin: '#f2c79a', suit: '#2f6fd0', hair: '#4a2f1c' }
+
+export const MATERIAL_PBR = {
+  PLAYER: { roughness: 0.7, metalness: 0 },
+  GROUND: { roughness: 0.95, metalness: 0 },
+}
+
+// --- Graphics presets ------------------------------------------------------------
+// 'Auto' (the default) lets quality.js pick and keep re-picking a level from the
+// measured frame rate; a named preset pins it. Fields:
+//  dpr: max device-pixel-ratio; shadows/shadowMap: sun shadows; bloom: post glow;
+//  particles: fraction of each emitter's particles drawn; detail: 0..1 small props
+//  (razor wire, tower light cones, fence shadows, tree count) drawn.
+export const GRAPHICS_PRESETS = {
+  Low: { shadows: false, shadowMap: 512, antialias: false, dpr: 1, bloom: false, particles: 0.3, detail: 0 },
+  Medium: { shadows: true, shadowMap: 1024, antialias: false, dpr: 1.25, bloom: false, particles: 0.6, detail: 0.5 },
+  High: { shadows: true, shadowMap: 2048, antialias: true, dpr: 1.75, bloom: true, particles: 1, detail: 1 },
+  Ultra: { shadows: true, shadowMap: 4096, antialias: true, dpr: 2, bloom: true, particles: 1, detail: 1 },
+}
+export const PRESET_ORDER = ['Low', 'Medium', 'High', 'Ultra']
+
+// Automatic quality (quality.js). The controller walks a ladder of
+// (preset, resolution scale) rungs: it drops a rung when frames run slow and
+// climbs back after a long stretch of headroom, with a cooldown and a memory of
+// rungs that already failed so it never flickers between two levels.
+export const AUTO_QUALITY = {
+  ladder: [
+    ['Low', 0.6], ['Low', 0.75], ['Low', 1],
+    ['Medium', 0.8], ['Medium', 1],
+    ['High', 0.85], ['High', 1],
+    ['Ultra', 1],
+  ],
+  window: 1.5, // s of frames averaged per decision
+  settle: 2.5, // s ignored after any change (shader compiles, shadow map realloc)
+  dropBelow: 0.82, // fraction of the target frame rate that counts as slow
+  raiseAbove: 0.96, // ...and as comfortably fast
+  raiseAfter: 8, // s of comfortable frames before trying the next rung up
+  failedRungCooldown: 45, // s before a rung that was too slow is tried again
+  maxFailures: 2, // a rung that failed this often becomes the ceiling
+}
+
+// Bloom (postfx.js): only HDR-bright pixels (above threshold, linear, before
+// tone mapping) glow: neon pad rims, sign lights, particles. Sunlit asphalt
+// stays under the threshold.
+export const BLOOM = { strength: 0.55, radius: 0.35, threshold: 2.0 }
+// Neon materials (propkit.js): k = HDR colour multiplier with bloom on; with
+// bloom off they are capped at plainMax so they stay coloured, not white.
+export const NEON = { k: 3.5, plainMax: 1.2 }
+
+// Phones and tablets start lower and are capped (a phone at DPR 3 renders 9x the
+// pixels; bloom is a full-screen multi-pass blur, so it stays off on phones).
+export const COARSE_POINTER = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+export const DEFAULT_GRAPHICS = 'Auto'
+export const MOBILE_GRAPHICS_CAP = { dpr: 1.5, shadowMap: 1024, particles: 0.6 }
+
+// The preset to render with on this device (`name` a PRESET_ORDER entry).
+export function graphicsPreset(name) {
+  const p = GRAPHICS_PRESETS[name] ?? GRAPHICS_PRESETS.Medium
+  if (!COARSE_POINTER) return p
+  const cap = MOBILE_GRAPHICS_CAP
+  return { ...p, dpr: Math.min(p.dpr, cap.dpr), shadowMap: Math.min(p.shadowMap, cap.shadowMap), bloom: false, particles: Math.min(p.particles, cap.particles) }
+}
+
+// --- Audio (audio.js) -------------------------------------------------------------
+// Everything is synthesised; no files. Voice caps keep overlapping one-shots
+// from piling into distortion on weak devices.
+export const AUDIO = {
+  volume: 0.8,
+  storageKey: 'prisonbus.audio',
+  maxVoices: COARSE_POINTER ? 10 : 18, // one-shots sounding at once
+  ambience: 0.22, // wind + birds bed
+  engineRange: 30, // m an idling bus can be heard from
+}
+
+// --- Economy (economy.js) --------------------------------------------------------
+// Two earned currencies only: Cash ($, from matches) and Wins. Nothing is sold for
+// premium currency anywhere in the game.
+export const ECONOMY = {
+  storageKey: 'prisonbus.save.v1',
+  startCash: 2500,
+  startWins: 3,
+}
+
+// --- Hunger (hunger.js) -------------------------------------------------------------
+// The player's only food stat, 0..max. It drains on the road (workshop + trip), never
+// in the lobby or during the intro cutscene. Food in the hotbar refills it (hold E /
+// the prompt button with the food selected). At 0 the player faints: a blackout, a
+// hospital bill, and they wake a little fed.
+export const HUNGER = {
+  max: 100,
+  drainPerMin: 8, // points per real minute (a full bar lasts ~12.5 min; the road is ~60 min)
+  sprintMul: 1.6, // drain multiplier while sprinting on foot
+  low: 25, // below this the bar turns red and pulses ("You're getting hungry")
+  starving: 10, // "You're starving!" warning
+  eatHold: 0.7, // s to hold E to eat one item
+  fullAt: 98, // at or above this the eat prompt says you're full
+  faint: { bill: 150, wakeAt: 35, blackoutMs: 1400 }, // hospital bill ($), hunger on waking
+  saveEvery: 10, // s between local saves of the drained value
+  // Food (hotbar consumables): hunger restored per item.
+  foods: {
+    water: { name: 'Water Bottle', hunger: 6 },
+    soda: { name: 'Energy Drink', hunger: 12 },
+    chips: { name: 'Bag of Chips', hunger: 14 },
+    chocolate: { name: 'Chocolate Bar', hunger: 20 },
+    sandwich: { name: 'Sandwich', hunger: 32 },
+  },
+  startFood: { chocolate: 4, soda: 3 }, // in a fresh save's bag
+}
+
+// --- Bus fuel (level/fuel.js), in US gallons like the pumps ----------------------------
+// The tank is trip state (filled to `start` when a trip begins). Burn per mile driven
+// = perMile * (1 + speedK * (v / maxSpeed)^2) * (1 + climbK * uphill grade) * (1 + load),
+// plus idle burn while the engine runs. Empty: the engine dies and the bus coasts to a
+// stop. Refill at a fuel station pump, or pour a jerry can into the fuel cap (on the
+// door side, behind the door). A full tank covers ~45% of the road at top speed, so a
+// trip needs a stop or two (stations every ~18% of the road).
+export const FUEL = {
+  capacity: 30, // gallons
+  start: 1, // fraction of the tank at the start of a trip
+  perMile: 0.68, // gallons per mile, flat road, slow
+  speedK: 0.6, // extra share of burn at top speed (squared in speed)
+  climbK: 8, // extra share per unit of uphill grade (5% grade -> +40%)
+  load: 0, // extra share for weight (prisoners, GAME_DESIGN.md step 6)
+  idlePerMin: 0.02, // gallons per minute while the engine idles
+  low: 0.2, // tank fraction: "fuel low" warning, the gauge and bar turn red
+  reserve: 0.05, // below this the engine sputters (throttle cuts in and out)
+  can: { gallons: 5, pourHold: 1.6 }, // jerry can: gallons, s to hold E
+  capReach: 2.6, // m from the fuel cap to pour a can or pump
+  startCans: 2, // jerry cans in a fresh save's bag
+}
+
+// --- Fuel stations (routepath.js places them, routeprops.js builds them, station.js
+// runs them). On the driver's right (-x) at `at` fractions of the road, each moved to
+// the straightest stretch within `search` m; the road is flattened round them (`flatten`
+// m ramps) so the forecourt is level. Prices climb toward the prison (remote = dear).
+// Everything is bought with Cash; the "Unlimited Fuel" pedestal (premium currency in
+// the reference) costs Cash, a little more than the rest of a trip's fuel would.
+export const STATIONS = {
+  at: [0.12, 0.3, 0.48, 0.66, 0.84],
+  search: 900,
+  flatten: 360,
+  lot: { len: 110, depth: 58, blend: 28 }, // m along the road, m back from the shoulder, m eased into the land
+  price: [4.5, 7.5], // $ per gallon at the first and last station
+  pumpRate: 1.5, // gallons per second while E is held
+  hose: 8, // m the nozzle reaches from its pump
+  unlimited: 600, // $ for unlimited fuel for the rest of this trip
+  brand: 'LAST STOP FUEL',
+}
+
+// --- Side roads (GAME_DESIGN.md section 2): dirt roads off the highway to an
+// abandoned farm or a quarry (scavenging and camps come later). routepath.js lays one
+// every `every` m from `start` (moved to the straightest stretch within `search` m,
+// clear of stations and gantries), alternating sides and kinds. Each leaves the road
+// at `angle` rad and swings out to `angleEnd`, `length` m long, `halfWidth` m wide,
+// climbing or falling at most `grade` toward the land at its end; the land is cut and
+// filled flat `flat` m either side (easing back over `blend`) and round the lot
+// (`lot.r`, easing over `lot.blend`). The bus can drive it (slow: off-road speed).
+export const SIDEROADS = {
+  start: 2400,
+  every: 6400,
+  search: 500,
+  kinds: ['farm', 'quarry'],
+  angle: 0.8,
+  angleEnd: 1.25,
+  length: 190,
+  halfWidth: 5,
+  grade: 0.07,
+  flat: 9,
+  blend: 40,
+  lot: { r: 34, blend: 36 },
+  step: 8, // m between the road's polyline points
+}
+
+// --- Road map (level/map.js; M or the MAP button). Fog of war: the road is explored in
+// `cell` m bands within `reveal` m of the bus / the player; places (fuel stations,
+// side roads) show once their band is explored. The local view spans `span` m.
+export const MAP = { cell: 100, reveal: 700, span: 1400, refresh: 0.1 }
+
+// --- Roadside stops besides the fuel stations (GAME_DESIGN.md section 8), on the driver's
+// left (+x): diners (food for the player) and mechanic garages (repairs). Placed like the
+// fuel stations (straightest stretch within STATIONS.search of each `at` fraction, the
+// road levelled round them) and kept `spacing` m from every other stop. Prices in Cash.
+export const STOPS = {
+  spacing: 1500,
+  // Police stations (prisoner pickup, GAME_DESIGN.md section 4) on the driver's right, the first one soon after the depot.
+  police: { at: [0.025, 0.2, 0.38, 0.6, 0.72], side: -1, lot: { len: 104, depth: 58, blend: 28 } },
+  diner: { at: [0.06, 0.22, 0.4, 0.57, 0.75, 0.92], side: 1, lot: { len: 90, depth: 46, blend: 26 } },
+  garage: { at: [0.17, 0.53, 0.8], side: 1, lot: { len: 100, depth: 52, blend: 28 } },
+}
+// --- Prisoners (level/prisoners.js; GAME_DESIGN.md sections 4 and 5) ---
+// At each police station `waiting` prisoners have a Criminal Report each; ACCEPT seats
+// them in the bus (up to `capacity`; more cells come with upgrades). The report never
+// shows a danger level: a hidden trait decides it and the crimes and officer notes
+// hint at it. `traits`: weight (how often), danger 0..3, attacks (used in step 7).
+// Pay: perMile[0] + perMile[1] * danger $/mile, paid at every checkpoint gantry for the
+// miles ridden since the last one, and delivery[0] + delivery[1] * danger at the prison.
+export const PRISONERS = {
+  capacity: 6,
+  waiting: [2, 4], // reports per station (min, max)
+  perMile: [1.5, 2.4],
+  delivery: [120, 170],
+  redHerring: 0.25, // share of calm prisoners whose record looks scary (one old violent crime)
+  hiddenThreat: 0.3, // share of dangerous ones whose record looks clean but for one buried note
+  year: 2026, // "now" on the reports
+  traits: {
+    calm: { weight: 30, danger: 0 },
+    mechanic: { weight: 10, danger: 0 },
+    snitch: { weight: 10, danger: 0 },
+    nightOwl: { weight: 12, danger: 1 },
+    hothead: { weight: 15, danger: 2 },
+    gang: { weight: 10, danger: 2 },
+    violent: { weight: 13, danger: 3 },
+  },
+}
+
+// --- Player health (level/combat.js): 0..max, on the road only (a trip stat, not saved).
+// Prisoners' blows take it; bandages and med kits (bag items, bought at police stations)
+// put it back (hold E with one selected). At 0 you die: blackout, a hospital bill, and you
+// and the bus are taken back to the last police station (or wake beside the bus before any).
+export const HEALTH = {
+  max: 100,
+  low: 30,
+  useHold: 1.2, // s to use a bandage / med kit
+  heal: { bandage: 25, medkit: 60 },
+  deathBill: 300,
+}
+// --- Prisoner attacks (level/combat.js; GAME_DESIGN.md section 5). Each prisoner aboard
+// has an agitation meter 0..1 that only aggressive traits fill (`rage`; calm, mechanic and
+// snitch never attack; nightOwl only after dark). It rises slowly by itself, faster with
+// you close by (`near` m), after you climb back aboard from a while away, during a long stop,
+// and in jumps after a knock (hotheads most). Restraints (`RESTRAINTS`) slow it. Past
+// `warn` the prisoner rattles chains, mutters and stares (sounds + captions); at `loose`
+// the restraints clank loose; at 1, with you aboard, he breaks free and comes for you. The
+// driver's cage stops him while it holds (>= 60%): he bangs on it instead (`cageHit`).
+// Fight back: click / F / the HIT button (baton or any weapon in hand hits harder than
+// fists); knocked down, hold E to lock him back in his seat (else he gets up again).
+export const ATTACKS = {
+  rage: { violent: 1, hothead: 0.4, gang: 0.5, nightOwl: 0.75 },
+  base: 0.0045, // per s, by itself
+  nearBoost: 0.05, // per s with you within `near` m
+  near: 3.5,
+  reboard: 0.35, // jump when you get back on after `awayFor` s off the bus
+  awayFor: 25,
+  longStop: 0.015, // per s once the bus has stood still `stopFor` s
+  stopFor: 40,
+  knock: { hothead: 0.6, other: 0.15 }, // jump per knock
+  warn: 0.55,
+  loose: 0.85,
+  hp: [90, 130], // attacker health at danger 1 .. 3
+  damage: [10, 18], // per blow at danger 1 .. 3
+  hitEvery: 1.15, // s between his blows
+  reach: 1.7, // m he hits from
+  speed: 3.2, // m/s he walks
+  cageHit: 7, // cage points per blow on it
+  getUp: 8, // s down before he gets up again (if not re-locked)
+  relockHold: 1.5,
+  player: { fists: 14, weapon: 32, reach: 2.4, cone: 0.85, every: 0.45 }, // damage, m, rad half-angle, s between swings
+  mechanicFix: 0.25, // engine points per minute a Mechanic aboard puts back
+}
+// --- Road hazards (level/hazards.js; GAME_DESIGN.md section 7). routepath.js places them
+// (seeded, the same every trip), clear of stops, side roads and gantries:
+//   roadblocks  a tree trunk across the road with `bandits` bandits and a toll sign, about
+//               every `roadblockEvery` m (+- `jitter`). The bus stops short of it. Pay the
+//               toll (rising along the road: `toll`), or get out and fight them, then chop
+//               the trunk twice with the Axe. Ramming needs the ram bar (an upgrade, later).
+//   spikes      a strip across one lane (or, `fullWidth` of the time, the whole road) about
+//               every `spikesEvery` m, and `beforeBlock` of the roadblocks have one hidden
+//               `beforeGap` m before them. A wheel that rolls over it goes flat; on foot hold E
+//               to drag a strip off the road.
+// Flats: each one costs `flatSlow` of top speed and pulls the steering (`flatPull`). Change
+// one on foot at the wheel with the Wrench selected and a spare (the bus carries
+// `sparesPerTrip`; garages sell more for `spareTyre`). Thieves: a bus left parked in the open
+// with you more than `thief.away` m off may be robbed (fuel siphoned or a tyre taken), a
+// roll every `thief.every` s at `thief.chance` (doubled at night). A Snitch aboard warns of
+// hazards `snitchWarn` m ahead.
+export const HAZARDS = {
+  start: 7000,
+  roadblockEvery: 9000,
+  spikesEvery: 6500,
+  jitter: 2200,
+  clear: 450, // m from stops, side road junctions and gantries
+  bandits: [2, 3],
+  toll: [120, 380],
+  fullWidth: 0.3,
+  beforeBlock: 0.5,
+  beforeGap: [80, 130],
+  bandit: { hp: 60, damage: 8, hitEvery: 1.25, reach: 1.6, speed: 3.6, aggro: 7, loot: [15, 40] },
+  cutHold: 2.4,
+  dragHold: 1.5,
+  changeHold: 2.5,
+  flatSlow: 0.16,
+  flatPull: 0.07,
+  sparesPerTrip: 1,
+  spareTyre: 70,
+  thief: { away: 30, every: 45, chance: 0.25, siphon: 0.35 },
+  snitchWarn: 320,
+}
+
+// Restraints, chosen per prisoner on the Criminal Report (bought there, in Cash): `calm`
+// multiplies how fast agitation rises.
+export const RESTRAINTS = [
+  { id: 'cuffs', name: 'Handcuffs', price: 0, calm: 1 },
+  { id: 'shackles', name: 'Shackles', price: 45, calm: 0.5 },
+  { id: 'chair', name: 'Restraint chair', price: 140, calm: 0.15 },
+]
+
+// The diner's menu: eat here (hunger now, `minutes` of the clock pass) or to go (the bag).
+export const DINER_MENU = {
+  eat: [
+    { id: 'burger', name: 'Burger & Fries', price: 18, hunger: 45, minutes: 20, icon: '🍔' },
+    { id: 'pancakes', name: 'Pancake Stack', price: 14, hunger: 35, minutes: 20, icon: '🥞' },
+    { id: 'pie', name: 'Slice of Pie', price: 8, hunger: 18, minutes: 10, icon: '🥧' },
+    { id: 'coffee', name: 'Coffee', price: 4, hunger: 6, minutes: 5, icon: '☕' },
+  ],
+  togo: ['sandwich', 'chips', 'soda', 'water'], // SHOP_ITEMS ids, same prices as the fuel stations
+}
+// --- Bus condition (trip.js; GAME_DESIGN.md section 3): engine, four tyres, the cage, 0..100.
+// Knocks (scraping a rail, hitting a road block) cost `hit` points per m/s of impact over
+// `hitFrom`; tyres also wear `tyreWearPerKm` per km. Low engine / tyres slow the bus (`slow`:
+// the share of top speed lost at 0). `low`: the HUD shows it red. The mechanic garage fixes
+// all three for Cash (`garage` prices per point / per tyre); the Welder fixes the cage too.
+export const CONDITION = {
+  hitFrom: 3,
+  hit: { engine: 0.9, tyres: 0.45, cage: 1.2 },
+  hitGap: 0.6, // s: knocks closer together than this (scraping along a rail) count once
+  tyreWearPerKm: 0.5,
+  slow: { engine: 0.55, tyres: 0.3 },
+  low: 35,
+  weldHold: 2.5,
+  garage: { enginePerPoint: 3, tyre: 65, cagePerPoint: 1.5, serviceReach: 60 }, // serviceReach: the bus within this of the garage
+}
+
+// The station shop's shelves: what each item is, its price in Cash, and what it
+// gives (food: HUNGER.foods; the jerry can is full: FUEL.can.gallons).
+export const SHOP_ITEMS = {
+  water: { name: 'Water Bottle', price: 5 },
+  soda: { name: 'Energy Drink', price: 10 },
+  chips: { name: 'Bag of Chips', price: 12 },
+  chocolate: { name: 'Chocolate Bar', price: 20 },
+  sandwich: { name: 'Sandwich', price: 30 },
+  jerrycan: { name: 'Jerry Can (5 gal)', price: 40 },
+  bandage: { name: 'Bandage', price: 15 }, // HEALTH.heal; sold at police stations
+  medkit: { name: 'Med Kit', price: 45 },
+}
+
+// Hotbar order of the bag's stackable items (after the weapons).
+export const BAG_ORDER = ['water', 'soda', 'chips', 'chocolate', 'sandwich', 'bandage', 'medkit', 'jerrycan']
+
+// --- Touch controls (touch.js) --------------------------------------------------
+export const TOUCH = {
+  deadZone: 0.12, // fraction of the joystick radius that does nothing
+  lookScale: 1.5, // touch drag pixels -> look, relative to a mouse pixel
+  pinchPixelsPerNotch: 30, // finger spread change that equals one wheel notch
+}
+
+// --- Camera (camera.js) -------------------------------------------------------
+export const CAMERA = {
+  fov: 70,
+  near: 0.15, // with far, keeps depth precision high enough that nothing z-fights
+  far: 900,
+  startPitch: 0.14, // radians above the horizon (low chase cam)
+  minPitch: -0.35,
+  maxPitch: 1.25,
+  firstPersonPitch: 1.45, // |pitch| limit looking up/down in player mode
+  eyeHeight: 0.92, // eye height as a fraction of player height (player mode)
+  distance: 12.4, // resting boom length, m
+  minDistance: 2.5, // wheel in past this enters player mode
+  maxDistance: 26,
+  followLerp: 14, // 1/s: the one smoothing stage, on the point the camera follows
+  targetHeight: 1.2, // look-at point as a fraction of player height
+  lookSensitivity: 0.0026, // rad per pixel of mouse movement
+  zoomStep: 0.9, // m per wheel notch
+  zoomEase: 12, // 1/s the zoom glides to its target
+  speedFov: 6, // degrees the FOV widens at sprint speed
+  speedEase: 3, // 1/s the speed framing eases in and out
+  clearEase: 6, // 1/s the boom eases back out once a wall stops blocking it
+}
+
+// --- Bloxity (bloxity.js, avatar/) -------------------------------------------------
+// SDK setting keys this game listens for; registering a listener makes the control
+// appear in the portal's settings menu. (Fullscreen is applied by the portal itself.)
+export const SETTINGS = {
+  graphics_quality: { def: DEFAULT_GRAPHICS, type: 'enum', values: ['Auto', 'Low', 'Medium', 'High', 'Ultra'] },
+  camera_sensitivity: { def: '1', type: 'number', min: 0.1, max: 5 },
+  show_fps: { def: 'false', type: 'bool' },
+  master_volume: { def: '80', type: 'number', min: 0, max: 100 },
+  music_volume: { def: '80', type: 'number', min: 0, max: 100 }, // the ambience (wind, birds)
+  background_transparency: { def: '0.9', type: 'number', min: 0.2, max: 1 }, // 0.9 = panels as designed
+}
+
+// Banners per kind of screen (docs "Ads"): only the lobby and full-screen panels show any.
+const SIDE_BANNER = { sizes: ['160x600', '300x250'] }
+export const AD_SCREENS = {
+  lobby: { slots: [{ position: 'middle-right', ...SIDE_BANNER }] },
+  panel: { slots: [{ position: 'middle-left', ...SIDE_BANNER }, { position: 'middle-right', ...SIDE_BANNER }] },
+  gameplay: {},
+}
+
+// Boxity leaderboards. The game server reports the scores (backend src/reporting.ts).
+export const LEADERBOARDS = [
+  { id: 'wins', label: 'Wins', order: 'desc', mode: 'best', format: 'number', reset: 'none' },
+  { id: 'escapes', label: 'Escapes', order: 'desc', mode: 'best', format: 'number', reset: 'none' },
+]
+
+// The base rig, measured from player.glb: origin at the feet, 6.4 units tall at bind pose.
+export const RIG_HEIGHT = 6.4
+// Bind-pose values of the rig nodes the SDK proportions drive.
+export const RIG = { armOffsetX: 2, legOffsetX: 0.6, neckOffsetY: 0.6 }
+// getProportions() ranges, straight from the SDK spec; clamped before they reach the scene graph.
+export const PROPORTIONS = {
+  height: { def: 1, min: 0.5, max: 1.6 },
+  shoulderWidth: { def: 1, min: 0.5, max: 1.5 },
+  armLength: { def: 1, min: 0.05, max: 3 },
+  legOffsetX: { def: 1, min: -0.7, max: 5 },
+  torsoScaleX: { def: 1, min: 0.3, max: 2 },
+  neckHeight: { def: 1, min: 0.94, max: 1.2 },
+  headScale: { def: 1, min: 0.3, max: 2.6 },
+}
+
+// Procedural animation (avatar/animator.js), ported from Clean Leaves for Loot.
+// Rotations are radians in CHARACTER space: +X swings a limb backward, +Y yaws, +Z rolls.
+const deg = (d) => (d * Math.PI) / 180
+export const ANIM = {
+  airborneDelay: 0.07, // s off the ground before the air pose (ignores a step down a ledge)
+  // Walk -> run is one cycle at two depths; phase advances with distance travelled.
+  locomotion: {
+    minFrequency: 0.7,
+    maxFrequency: 3.6,
+    strideDistance: 2.6, // m per cycle
+    idleSpeed: 0.6,
+    walkSpeed: 1.5,
+    runSpeed: 5, // PHYSICS.walkSpeed: a full run pose
+    sprintSpeed: 8, // PHYSICS.sprintSpeed
+    hipSwing: { walk: deg(22), run: deg(42), sprint: deg(56) },
+    kneeBend: { walk: deg(30), run: deg(58), sprint: deg(72) },
+    armSwing: { walk: deg(18), run: deg(36), sprint: deg(52) },
+    elbowBend: { walk: deg(14), run: deg(44), sprint: deg(70) },
+    torsoTwist: { walk: deg(4), run: deg(7), sprint: deg(9) },
+    torsoLean: { walk: deg(3), run: deg(10), sprint: deg(18) },
+    headCounterTwist: { walk: deg(2), run: deg(4), sprint: deg(5) },
+    torsoRoll: { walk: deg(2), run: deg(3), sprint: deg(3) },
+    bob: { walk: 0.03, run: 0.07, sprint: 0.09 }, // m, on the avatar root
+    bankAngle: deg(9),
+    bankRate: 8,
+  },
+  idle: {
+    breathFrequency: 0.35,
+    breathAmount: deg(1.8),
+    breathBob: 0.007,
+    basePose: {
+      ArmL1: { x: deg(-4), z: deg(8) },
+      ArmL2: { x: deg(12) },
+      ArmR1: { x: deg(-4), z: deg(-8) },
+      ArmR2: { x: deg(12) },
+      LegL1: { x: deg(-4) },
+      LegR1: { x: deg(4) },
+    },
+  },
+  airborne: {
+    rise: {
+      LegL1: { x: deg(-38) }, LegR1: { x: deg(8) }, LegL2: { x: deg(62) }, LegR2: { x: deg(40) },
+      ArmL1: { x: deg(-40), z: deg(34) }, ArmR1: { x: deg(-30), z: deg(-34) },
+      ArmL2: { x: deg(30) }, ArmR2: { x: deg(30) }, Spine1: { x: deg(6) },
+    },
+    fall: {
+      LegL1: { x: deg(-14) }, LegR1: { x: deg(10) }, LegL2: { x: deg(22) }, LegR2: { x: deg(18) },
+      ArmL1: { x: deg(-70), z: deg(40) }, ArmR1: { x: deg(-60), z: deg(-40) },
+      ArmL2: { x: deg(20) }, ArmR2: { x: deg(20) }, Spine1: { x: deg(-4) },
+    },
+    velocityReference: 8, // m/s vertical speed that reads as fully rising / falling
+  },
+  landing: {
+    duration: 0.16,
+    pose: {
+      LegL1: { x: deg(-34) }, LegR1: { x: deg(-34) }, LegL2: { x: deg(58) }, LegR2: { x: deg(58) },
+      ArmL1: { x: deg(-18), z: deg(20) }, ArmR1: { x: deg(-18), z: deg(-20) }, Spine1: { x: deg(14) },
+    },
+    bobY: -0.2,
+  },
+  // Sitting at the wheel of the bus: thighs forward, shins down, hands on the wheel.
+  // `input.steer` (-1..1) leans the arms into the turn.
+  seated: {
+    LegL1: { x: deg(-88) }, LegR1: { x: deg(-88) }, LegL2: { x: deg(84) }, LegR2: { x: deg(84) },
+    ArmL1: { x: deg(-62), z: deg(10) }, ArmR1: { x: deg(-62), z: deg(-10) },
+    ArmL2: { x: deg(28) }, ArmR2: { x: deg(28) }, Spine1: { x: deg(-4) },
+  },
+  transitions: { toLocomotion: 0.14, toAirborne: 0.12, toLanding: 0.06 }, // s to blend a pose change
+}
+
+export const FONT_FAMILY = 'Fredoka'
+
+export function clamp(n, min, max) {
+  return n < min ? min : n > max ? max : n
+}
+
+// Coerce one raw SDK string against its SETTINGS entry.
+export function coerceSetting(key, raw) {
+  const spec = SETTINGS[key]
+  if (!spec) return raw
+  const value = raw === '' || raw == null ? spec.def : raw
+  if (spec.type === 'bool') return value === 'true' || value === true
+  if (spec.type === 'enum') return spec.values.includes(value) ? value : spec.def
+  const n = Number(value)
+  return clamp(Number.isFinite(n) ? n : Number(spec.def), spec.min, spec.max)
+}
+
+// --- Workshop + intro cutscene (level/workshop.js, level/cutscene.js) ----------------
+// Where a departed bus takes the player: the repair yard, built far from the lobby
+// (which is hidden while the player is there). All set positions are local to
+// WORKSHOP.origin: the garage's bay faces +Z, the wrecked bus pokes out of it.
+export const WORKSHOP = {
+  origin: { x: 0, z: 1400 },
+  fence: { minX: -34, maxX: 36, minZ: -32, maxZ: 44 },
+  garage: { x: 0, z: -13, w: 36, d: 26, h: 9, bayX: -7, bayW: 11, bayH: 6.2 },
+  bus: { x: -7, z: 8 }, // wreck centre; it faces +Z, its rear 4.6 m inside the bay
+  // The workshop bus is the big low-floor model (bus.js BUS: ~25 m long, 7 m wide,
+  // 4.4 m tall); its cabin (level/ridebus.js) is built on the shell's own floor.
+  busScale: BUS_SCALE,
+  start: { x: -26, z: 36, facing: Math.PI * 0.85 }, // where the cutscene begins (player feet)
+  free: { x: -7, z: 26, facing: Math.PI }, // where control is handed back if the scene is skipped
+  trees: 70, // instanced trees outside the fence at full detail
+}
+
+// The intro: the actor (the player's own avatar) jogs a path of waypoints while the
+// camera cuts between shots. Events: 'pN' = the actor reaches waypoint N, 'lN' = it
+// leaves waypoint N, 'end' = the last waypoint's wait is over. A waypoint's `wait`
+// is a minimum: the actor also stays until the dialogue line shown there is closed.
+// cam: 'fixed' (position, look at a point or the actor) or 'follow' (offset behind
+// the actor, smoothed). Positions are set-local metres; `push` dollies in slowly.
+export const CUTSCENE = {
+  runSpeed: 6.5, // m/s the actor jogs between waypoints
+  letterbox: 0.12, // fraction of the screen height each bar covers
+  typeRate: 36, // characters per second the dialogue types out
+  readTime: 1.6, // s a fully typed line stays before it closes by itself
+  fade: 0.6, // s fade in at the start and out at the end
+  path: [
+    // Jog past the wreck's nose, into the bay down its right, round the back, out down its left.
+    { x: -26, z: 36 }, { x: -2.2, z: 24 }, { x: -2.2, z: 8 }, { x: -2.2, z: -7 }, { x: -11.8, z: -7 },
+    { x: -11.8, z: 22 }, { x: -7, z: 24.5, wait: 1.2, face: Math.PI },
+    // Then off to one side, turn round and size up the job.
+    { x: -18, z: 27, wait: 1.0, face: Math.PI * 0.78 },
+  ],
+  shots: [
+    { until: 'p2', cam: 'fixed', pos: [-31, 1.6, 42], look: 'actor', lookHeight: 1.4, fov: 58 },
+    { until: 'p4', cam: 'fixed', pos: [10, 2.6, -14], look: 'actor', lookHeight: 1.2, fov: 62 },
+    { until: 'p6', cam: 'follow', offset: [0.35, 1.75, -2.6], lookHeight: 1.5, fov: 66 },
+    { until: 'l6', cam: 'fixed', pos: [-9, 1.8, 30], look: [-6, 2, 16], fov: 62, push: 0.03 },
+    { until: 'end', cam: 'fixed', pos: [5, 1.7, 36], look: [-9, 2.2, 14], fov: 56, push: 0.04 },
+  ],
+  lines: [
+    { at: 'p6', delay: 0.35, text: 'No wheels, and the engine is a pile of rust...' },
+    { at: 'p7', delay: 0.3, text: "Hmm... we've got some work to do." },
+  ],
+}
+
+// The repair job after the intro (level/repair.js): carry the parts from the garage
+// to the wreck and hold E (or the on-screen button) at each glowing slot to fit them.
+// Positions are set-local (WORKSHOP.origin). Slots are where the part ends up;
+// `stand` is where the player stands to fit it.
+export const REPAIR = {
+  pickHold: 0.5, // s E is held to pick a part up
+  fitHold: 2, // s E is held to fit a part
+  reach: 2.2, // m from a part / stand point that the prompt appears
+  reward: { cash: 400, wins: 1 },
+  // Parts are the bus's own wheels and engine: x, z on the floor, y = centre.
+  parts: [
+    { id: 't1', kind: 'tyre', x: 15.5, y: 0.85, z: -8 },
+    { id: 't2', kind: 'tyre', x: 15.5, y: 0.85, z: -10.5 },
+    { id: 't3', kind: 'tyre', x: 15.5, y: 0.85, z: -13 },
+    { id: 't4', kind: 'tyre', x: 15.5, y: 0.85, z: -15.5 },
+  ],
+  // The engine is not in the garage: it is buried in one of the scrapyard's junk piles
+  // (yard, east side). Hold E `searchHold` s to search a pile; the `engineIn`-th pile
+  // searched has it (the others give scrap Cash or nothing). x, z = the pile, r = reach.
+  scrapyard: {
+    searchHold: 1.2,
+    engineIn: 3,
+    scrapCash: 15,
+    piles: [
+      { kind: 'car', x: 27, z: 12, r: 3.6 },
+      { kind: 'tyres', x: 22, z: 21, r: 2.4 },
+      { kind: 'crates', x: 30, z: 24, r: 2.6 },
+      { kind: 'metal', x: 24, z: 32, r: 2.6 },
+      { kind: 'drums', x: 31, z: 37, r: 2.2 },
+    ],
+  },
+  // The tool cart in the yard: the wrench (tyres), the welder (the cage) and a jerry can (fuel).
+  cart: { x: 4.5, z: 12 },
+  // Slots on the wreck (bus at WORKSHOP.bus: wheels at bus-local x +-3.1, z 10.4 / -9.25;
+  // the engine goes in under the hood). Stand points are in the lanes beside the bus.
+  slots: [
+    { kind: 'tyre', side: -1, x: -10.1, y: 0.85, z: 18.4, stand: { x: -11.8, z: 18.4 } },
+    { kind: 'tyre', side: 1, x: -3.9, y: 0.85, z: 18.4, stand: { x: -2.2, z: 18.4 } },
+    { kind: 'tyre', side: -1, x: -10.1, y: 0.85, z: -1.25, stand: { x: -11.8, z: -1.25 } },
+    { kind: 'tyre', side: 1, x: -3.9, y: 0.85, z: -1.25, stand: { x: -2.2, z: -1.25 } },
+    { kind: 'engine', x: -7, y: 2.2, z: 18.6, stand: { x: -7, z: 22.6 } },
+  ],
+  guide: { chevrons: 64, spacing: 0.8, speed: 1.6 }, // floor arrow trail to the current target
+}
+
+// After the bus is fixed (level/tutorial.js, GAME_DESIGN.md section 1): weld the cage
+// (welder), fuel it from a jerry can (the depot then tops the tank off), and clear the
+// washed-out road out of the depot: fill potholes (shovel + gravel), rebuild the
+// bridge (carry planks) and cut the fallen tree (axe). Each tool stays in the hotbar.
+// Road z are route z (the gate is TRIP.gate.z); u = metres across from the centreline
+// (+ = the driver's left). The bus cannot pass a task until it is done.
+export const TUTORIAL = {
+  weldHold: 2.5, // s to weld the cage
+  pourHold: 1.6, // s to pour the yard's jerry can (the depot then fills the tank)
+  scoopHold: 0.8, // s to shovel up gravel
+  fillHold: 1.4, // s to fill a pothole
+  plankPick: 0.5, // s to pick up a plank
+  plankLay: 1.4, // s to lay a plank
+  cutHold: 2.6, // s per cut through the tree
+  reach: 2.4, // m from a task point that its prompt appears
+  reward: { cash: 150, wins: 1 }, // the road is clear
+  potholes: { gravel: { z: 100, u: -13 }, holes: [{ z: 114, u: -2.8 }, { z: 121, u: 2.6 }, { z: 128, u: -0.6 }] },
+  bridge: { z0: 170, z1: 184, planks: { z: 158, u: -13 }, gaps: [{ z: 174.5, u: -3.6 }, { z: 176.5, u: 3.6 }, { z: 179.5, u: -3.6 }, { z: 181.5, u: 3.6 }] },
+  tree: { z: 232, cuts: [-7.5, 7.5], axe: { z: 226, u: -12.5 } }, // cuts at the road's edges: the middle rolls off
+  warnAhead: 70, // m before a blocked task the driver is told to stop
+}
+
+// Tools (hotbar, after the weapons): picked up once in the tutorial, kept in the save.
+export const TOOLS = {
+  wrench: { name: 'Wrench' },
+  welder: { name: 'Welder' },
+  shovel: { name: 'Shovel' },
+  axe: { name: 'Axe' },
+}
+export const TOOL_ORDER = ['wrench', 'welder', 'shovel', 'axe']
+
+// The drive to the prison (level/route.js, level/trip.js, level/ridebus.js).
+// Set-local metres (WORKSHOP.origin): the road leaves the yard through a gate in
+// the south fence (+Z) and winds south to the prison.
+export const TRIP = {
+  gate: { x: -7, z: 44, halfWidth: 6.5 }, // opening in the yard's south fence
+  minutes: 60, // the drive at max speed; `length`, `displayMiles` and `checkpoints` are derived below
+  roadHalf: 7, // m, two 7 m lanes (the bus is 7 m wide)
+  shoulder: 2, // m of gravel each side
+  rail: 10.5, // m from the centre line to the guard rails
+  checkpointEvery: 5000, // m between checkpoint gantries (each pays `checkpointCash`)
+  checkpointCash: 25,
+  reward: { cash: 9000, wins: 10 }, // on delivering the bus (Cash/Wins only)
+  // Getting off anywhere: on the road the door opens by itself once the bus has stood
+  // still (under `stopBelow` m/s) for `openAfter` s, and shuts as it moves off.
+  door: { stopBelow: 0.4, openAfter: 0.8 },
+  // Walkable ground off the bus (level/groundpatch.js): a heightfield of the road and
+  // land `size` m square at `cell` m, rebuilt round the player once they are `recenter`
+  // m from its middle. `killDepth`: fallen this far under the ground = respawn.
+  ground: { size: 64, cell: 1, recenter: 16, killDepth: 6 },
+  // Shape of the road's middle (routepath.js): sines { a: amplitude m, w: wavelength m,
+  // phase (omit = seeded from STREAM.seed), fade: m over which the term eases in after the
+  // gate ramp and out before the prison ramp (0 = just those ramps) }. Incommensurate
+  // wavelengths, so it never visibly repeats. Curvature rule: sum a/w² <= 1/300 (keeps the
+  // bends gentle at 63 mph); the total amplitude stays well inside the 600 m grass.
+  // The first two keep the old 2.6 km road's shape out of the gate.
+  bends: [
+    { a: 30, w: 190, phase: 0, fade: 0 },
+    { a: 9, w: 71, phase: 1.3, fade: 0 },
+    { a: 26, w: 613, fade: 1200 },
+    { a: 22, w: 1370, fade: 2700 },
+  ],
+  // Height of the road (routepath.js roadY): sines { a: amplitude m, w: wavelength m,
+  // phase (omit = seeded) }, the same idea as `bends` but up and down. Grade rule:
+  // sum a*2π/w <= ~0.12 (12% only where every term climbs at once; ~5% typical).
+  // Crest rule: sum a*(2π/w)² <= 6e-4 (under 0.5 m/s² of lift over a crest at 63 mph).
+  rise: [
+    { a: 1.5, w: 470 },
+    { a: 5, w: 1100 },
+    { a: 14, w: 2600 },
+    { a: 30, w: 6300 },
+  ],
+  riseIn: [300, 2000], // route z: flat until the yard's grass square ends, fully in by the second
+  riseOut: [5000, 250], // m before the road end: back to flat ground at the prison
+  bank: 0.045, // max cross-slope on the tightest bend (rise over run, ~2.6°), outside edge high
+  // Arcade driving (m, s): the bus is moved by trip.js, not by Rapier.
+  drive: {
+    maxSpeed: 28, // m/s (63 mph)
+    reverseSpeed: 7,
+    accel: 5,
+    brake: 13,
+    coast: 1.6, // m/s^2 rolling drag with no throttle
+    offRoadSpeed: 12, // speed cap on the gravel / grass
+    gradePull: 0.7, // fraction of g * grade that slows the bus uphill / pushes it downhill
+    climbSlow: 2.2, // uphill top-speed loss per unit grade (8% grade -> 82% of maxSpeed)
+    steerRate: 2.2, // 1/s the wheel turns toward the stick
+    maxSteer: 0.5, // rad at the front wheels
+    wheelBase: 19.65, // the model's axles (bus.js BUS.wheel: z 10.4 and -9.25)
+    mphPerMs: 2.237,
+  },
+  // Bus-local metres below (origin on the ground under its middle, +Z forward, door on -X).
+  board: { x: -4.8, z: 6.2 }, // just outside the front door (the guide leads here once the bus is fixed)
+  boardHold: 0.3, // s, hold E on a seat to sit / stand
+  seatReach: 1.6, // m, a seat this close (on the same level) offers Sit / Drive Bus
+  seatLook: 0.8, // m, seats are picked nearest a point this far ahead of the player
+  orderView: { pos: [2.48, 2.51, 7.15], look: [1.9, 2.22, 8.06] }, // the driver glances at the order monitor
+  cockpit: { pos: [2.6, 2.51, 7.16], look: [2.6, -6.29, 44.8] }, // driver's eyes just behind the wheel (up on the platform), looking a little down the road
+  look: { yaw: 2.2, pitch: 0.9, back: 1.2 }, // cockpit mouse look: rad limits, 1/s it eases forward at speed
+}
+// Derived: m of road from the gate to the prison gate, what the trip bar calls it,
+// and the checkpoint fractions (one every `checkpointEvery` m, none in the last 400 m).
+TRIP.length = Math.round(TRIP.drive.maxSpeed * 60 * TRIP.minutes)
+TRIP.displayMiles = Math.round(TRIP.length / 1609)
+TRIP.checkpoints = []
+for (let d = TRIP.checkpointEvery; d < TRIP.length - 400; d += TRIP.checkpointEvery) TRIP.checkpoints.push(d / TRIP.length)
+
+// The land along the road (routepath.js landY, chunks.js terrain grid). Route-space metres,
+// distances measured sideways from the road's centreline.
+// The strip next to the road follows TRIP.rail, so widening the road moves it too.
+const RAIL = TRIP.rail
+export const TERRAIN = {
+  flat: RAIL + 0.7, // m: ground at road height out to here (shoulders, guard rails)
+  blend: 24, // m past `flat` over which the ground eases onto the land (embankments, cuttings)
+  ditch: { at: RAIL + 3, width: 1.8, depth: 0.45 }, // drainage dip just past the rails
+  // Rolling relief: value-noise octaves { w: wavelength m, a: amplitude m }, faded in from
+  // reliefIn[0] to reliefIn[1] m off the road so the road keeps its own line.
+  relief: [
+    { w: 260, a: 16 },
+    { w: 110, a: 6 },
+    { w: 42, a: 1.6 },
+  ],
+  reliefIn: [RAIL - 0.5, RAIL + 63],
+  ridge: { from: 240, to: 520, h: 75, w: 700 }, // valley walls rising both sides (close the horizon), height varies over w m
+  // Grid columns: m from the centreline (mirrored both sides), dense near the road: just
+  // inside the rails (under the road's edge), past them, the ditch, then out to the walls.
+  cols: [...[-0.1, 0.9, 3, 5.5, 9.5, 15.5, 23.5, 35.5, 51.5].map((d) => RAIL + d), 84, 114, 150, 200, 270, 360, 460, 560],
+  rowStep: 8, // m between grid rows (a divisor of STREAM.chunk)
+  tile: 10, // m per grass texture repeat
+}
+
+// Road detail (level/roadplan.js decides where, level/roadside.js builds it). Sizes are
+// for the 4 m lane design and scale with the road (`k`). Bends are |bendAt| (1 = tightest).
+export const ROADSIDE = {
+  k: TRIP.roadHalf / 4,
+  // Paint (m): double yellow centre lines `line` wide `gap` apart, white edge lines `edge`
+  // wide `edgeIn` inside the tarmac edge; passing zones get one broken line (`dash` on, `cycle` repeat).
+  paint: { line: 0.12, gap: 0.14, edge: 0.15, edgeIn: 0.15, dash: 3, cycle: 12 },
+  // Passing zones (broken centre line): in `block` m pieces where the road ahead (`look` m)
+  // bends less than `bend` and has no crest (road height curvature below `crest`).
+  pass: { block: 96, look: 150, bend: 0.58, crest: -3.2e-4, from: 700, until: 600 },
+  // Guard rails (in `block` m pieces, run on one piece past each end): where the land drops
+  // more than `drop` m just past the rail, on the outside of bends past `bend`, and `gantry` m round gantries.
+  rail: { block: 40, drop: 2.2, probe: 8, bend: 0.72, gantry: 40 },
+  delineator: 40, // m between white reflector posts along stretches with no rail
+  chevron: { bend: 0.7, gap: 30 }, // chevron boards on the outside of bends past `bend`
+  warn: { bend: 0.7, ahead: 150, step: 10 }, // curve-ahead diamonds `ahead` m before a bend starts
+  speed: { every: 4000, from: 1200, limit: 65 }, // speed limit signs (mph)
+  // Utility poles on the driver's left (+x): `gap` m apart, `off` m past the rail, `h` m tall, wires sag `sag` m.
+  poles: { gap: 45, off: 9, h: 9, sag: 0.9, from: 400 },
+  // Field fences: in `block` m stretches, each side with `chance`, `off` m past the rail, posts `gap` m apart.
+  fence: { block: 160, chance: 0.45, off: 17, gap: 5, from: 500 },
+  verge: '#cdbb98', // worn gravel tint on the strip between the tarmac and the rails
+}
+
+// Areas along the road (level/areas.js). Each starts `at` km past the yard gate and runs
+// to the next; neighbours blend over `blend` m (colours, relief, plants, haze, mountains).
+//   ground / steep: land colour on the flat / on steep faces (multiplied over a neutral grass texture)
+//   relief / ridge: multipliers on TERRAIN.relief and the valley walls' height
+//   density: share of STREAM.treesPerChunk that grows; spread: how far from the road it reaches (1 = default)
+//   plants: relative weights { pine, round, dead, cactus, bush, rock }; rock / bush: their tints
+//   fences: multiplier on ROADSIDE.fence.chance
+//   haze: horizon + fog tint and how much of it (0 = the plain sky)
+//   peaks: the distant mountain ring (level/mountains.js): height m, mesa 0 (pointed) .. 1 (flat tops), colour
+const FARMLAND = {
+  ground: '#6cb24e', steep: '#a8946e', relief: 1, ridge: 1, density: 0.65, spread: 1,
+  plants: { pine: 0.35, round: 0.55, dead: 0.02, bush: 0.1, rock: 0.05 }, rock: '#908c86', bush: '#5d8c3a', fences: 1.3,
+  haze: { color: '#a9e2ff', k: 0 }, peaks: { h: 150, mesa: 0, color: '#93acbb' },
+}
+export const AREAS = {
+  blend: 1500,
+  list: [
+    { name: 'farmland', label: 'Farmland', at: 0, ...FARMLAND },
+    {
+      name: 'forest', label: 'Pine Forest', at: 16, ground: '#4c9140', steep: '#7a6750', relief: 1.4, ridge: 1.3, density: 1, spread: 0.7,
+      plants: { pine: 0.82, round: 0.12, dead: 0.04, bush: 0.06, rock: 0.06 }, rock: '#85827c', bush: '#3f7a35', fences: 0.2,
+      haze: { color: '#bfdcdc', k: 0.35 }, peaks: { h: 250, mesa: 0, color: '#7f9aa8' },
+    },
+    {
+      name: 'desert', label: 'Desert', at: 40, ground: '#e6cb93', steep: '#c48d63', relief: 0.55, ridge: 0.75, density: 0.42, spread: 1.5,
+      plants: { cactus: 0.34, bush: 0.36, rock: 0.24, dead: 0.06 }, rock: '#ba8e6b', bush: '#8c8448', fences: 0.12,
+      haze: { color: '#f2dfba', k: 0.55 }, peaks: { h: 220, mesa: 0.85, color: '#cfa88c' },
+    },
+    {
+      name: 'scrub', label: 'Dry Hills', at: 72, ground: '#aab25f', steep: '#a8865e', relief: 0.95, ridge: 0.9, density: 0.4, spread: 1.15,
+      plants: { round: 0.32, pine: 0.1, bush: 0.36, rock: 0.16, dead: 0.06 }, rock: '#a09584', bush: '#77803f', fences: 0.8,
+      haze: { color: '#dbe6d2', k: 0.25 }, peaks: { h: 175, mesa: 0.3, color: '#a5aeac' },
+    },
+    { name: 'farmland', label: 'Farmland', at: 89, ...FARMLAND },
+  ],
+}
+
+// Long-route streaming (level/routepath.js now; level/chunks.js + origin.js later).
+// See docs/ROUTE_STREAMING_PLAN.md. Route-space metres (= workshop-local).
+export const STREAM = {
+  chunk: 320, // m of road per chunk (multiple of 16: rows, posts, road texture, grass tile line up)
+  behind: 2, // chunks kept behind the bus (the chase camera can look back)
+  ahead: 3, // chunks kept ahead (loaded beyond FOG.far)
+  fillsPerFrame: 1,
+  shiftAt: 1600, // m from the scene origin before the world shifts
+  seed: 1337,
+  treesPerChunk: 80, // plants per chunk at full area density (AREAS density uses a share of them)
+  drawPad: 60, // m past FOG.far (camera behind / beside the bus): roadside props farther than FOG.far + drawPad from the focus are fully fogged, so they are not drawn
+}

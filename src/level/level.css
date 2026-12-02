@@ -1,0 +1,616 @@
+/* Workshop: intro cutscene (cutscene.js) and the repair objective card (repair.js).
+   Relative sizes, safe areas, tap targets >= 44px. */
+
+/* While the cutscene runs the lobby HUD and the touch controls step aside. */
+body.cutscene .hud,
+body.cutscene .touch-root,
+body.cutscene .rp {
+  display: none !important;
+}
+/* In the workshop the lobby-only buttons (shop, tabs, starter pack, pass) are hidden. */
+body.in-workshop .hud-tabs,
+body.in-workshop .hud-left,
+body.in-workshop .hud-pass {
+  display: none !important;
+}
+
+.cs {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-weight: 600;
+  color: #fff;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.cs.on {
+  pointer-events: auto; /* a tap anywhere hurries the dialogue */
+}
+.cs-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--bar, 12vh);
+  background: #000;
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.cs-top {
+  top: 0;
+  transform: translateY(-101%);
+}
+.cs-bottom {
+  bottom: 0;
+  transform: translateY(101%);
+}
+.cs.on .cs-bar {
+  transform: none;
+}
+.cs-box {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--bar, 12vh) + clamp(8px, 2vh, 20px));
+  transform: translateX(-50%) translateY(12px);
+  width: min(92vw, 880px);
+  min-height: clamp(84px, 16vh, 148px);
+  box-sizing: border-box;
+  padding: clamp(10px, 2vmin, 20px) clamp(14px, 2.6vmin, 26px);
+  background: rgba(30, 31, 36, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  opacity: 0;
+  transition: opacity 0.2s, transform 0.2s;
+}
+.cs-box.on {
+  opacity: 1;
+  transform: translateX(-50%);
+}
+.cs-name {
+  color: #ffc83d;
+  font-weight: 700;
+  font-size: clamp(15px, 2.6vmin, 24px);
+  margin-bottom: 0.25em;
+}
+.cs-text {
+  font-size: clamp(16px, 3vmin, 28px);
+  line-height: 1.3;
+  min-height: 1.3em;
+}
+.cs-hint {
+  position: absolute;
+  right: clamp(12px, 2vmin, 22px);
+  bottom: clamp(6px, 1.2vmin, 12px);
+  font-size: clamp(11px, 1.7vmin, 15px);
+  color: rgba(255, 255, 255, 0.55);
+}
+.cs-hint kbd {
+  font: inherit;
+}
+.cs-skip {
+  position: absolute;
+  right: calc(var(--safe-r) + clamp(12px, 3vw, 48px));
+  bottom: max(calc(var(--safe-b) + 8px), calc(var(--bar, 12vh) / 2 - 24px));
+  min-width: 96px;
+  min-height: 48px;
+  padding: 0.1em 0.9em;
+  font: 700 clamp(22px, 4vmin, 36px) 'Fredoka', system-ui, sans-serif;
+  color: #fff;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 0 #000, 2px 0 0 #000, -2px 0 0 #000, 0 -2px 0 #000;
+  background: linear-gradient(#6c727c, #464b53);
+  border: 3px solid #1d2026;
+  border-radius: 8px;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25), 0 3px 0 rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s 0.3s;
+  touch-action: manipulation;
+}
+.cs.on .cs-skip {
+  opacity: 1;
+  pointer-events: auto;
+}
+.cs-skip:active {
+  transform: scale(0.95);
+}
+.cs-fade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* --- Repair objective card ---------------------------------------------------------- */
+.rp {
+  position: fixed;
+  z-index: 21;
+  left: calc(env(safe-area-inset-left, 0px) + clamp(8px, 2vmin, 18px));
+  top: max(calc(var(--rsv-left-bottom, 0px) + 12px), 30vh);
+  width: clamp(170px, 30vmin, 250px);
+  padding: 0.55em 0.75em 0.65em;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-weight: 600;
+  font-size: clamp(12px, 2.1vmin, 17px);
+  color: #fff;
+  background: rgba(16, 20, 30, 0.8);
+  border: 2px solid rgba(255, 200, 58, 0.7);
+  border-radius: 0.7em;
+  pointer-events: none;
+  display: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.rp.on {
+  display: block;
+}
+.rp-title {
+  font-weight: 700;
+  font-size: 1.15em;
+  color: #ffc83a;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6);
+  margin-bottom: 0.3em;
+}
+.rp-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.15em 0;
+}
+.rp-row span {
+  flex: 1;
+}
+.rp-row.done {
+  color: #7dff7a;
+}
+.rp-row.done b::after {
+  content: ' \2713';
+}
+.rp-ico {
+  width: 1.1em;
+  height: 1.1em;
+  border-radius: 50%;
+  flex: none;
+}
+.rp-ico.tyre {
+  background: radial-gradient(circle, #b9bec6 0 28%, #1a1b1e 30% 100%);
+}
+.rp-ico.engine {
+  border-radius: 0.2em;
+  background: linear-gradient(#c8282c 0 35%, #4a4f57 35%);
+}
+.rp-ico.tool {
+  border-radius: 0.2em;
+  background: linear-gradient(135deg, transparent 0 38%, #a8b0ba 38% 62%, transparent 62%);
+}
+.rp-ico.search {
+  background: radial-gradient(circle at 40% 40%, transparent 0 32%, #d8c9b8 34% 46%, transparent 48%), linear-gradient(135deg, transparent 0 62%, #d8c9b8 62% 74%, transparent 74%);
+}
+.rp-ico.weld {
+  background: radial-gradient(circle, #fff6c8 0 22%, #ffb02b 26% 46%, #2f6fb5 50%);
+}
+.rp-ico.fuel {
+  border-radius: 0.2em;
+  background: linear-gradient(#2b2f35 0 20%, #d8262c 20%);
+}
+.rp-ico.gravel {
+  background: radial-gradient(circle at 30% 60%, #8d877c 0 22%, transparent 24%), radial-gradient(circle at 65% 45%, #a89a84 0 26%, transparent 28%), #5a4a38;
+}
+.rp-ico.plank {
+  border-radius: 0.15em;
+  background: repeating-linear-gradient(90deg, #7a5a3c 0 30%, #5e4430 30% 34%);
+}
+.rp-ico.tree {
+  background: radial-gradient(circle, #c8a26e 0 30%, #5b4332 34%);
+}
+.rp-tip {
+  margin-top: 0.4em;
+  font-size: 0.85em;
+  line-height: 1.3;
+  color: #e6ecf5;
+}
+.rp-tip kbd {
+  font: inherit;
+  padding: 0 0.3em;
+  background: #fff;
+  color: #1652c8;
+  border-radius: 0.25em;
+}
+/* Touch: "hold E" reads "hold the button" (the on-screen prompt). */
+.touch-ui .rp-tip kbd {
+  font-size: 0;
+  padding: 0;
+  background: none;
+}
+.touch-ui .rp-tip kbd::after {
+  content: 'the button';
+  font-size: 0.85rem;
+  color: #ffc83a;
+}
+/* Short landscape screens (phones): sit higher and tighter so the hotbar stays clear. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .rp {
+    top: max(calc(var(--rsv-left-bottom, 0px) + 8px), 15vh);
+    width: clamp(150px, 26vw, 210px);
+    font-size: 11px;
+    padding: 0.4em 0.6em 0.5em;
+  }
+  /* The tip repeats the prompt button; dropping it keeps the card clear of the stick. */
+  .touch-ui .rp-tip {
+    display: none;
+  }
+}
+@media (orientation: portrait) and (max-width: 600px) {
+  /* Portrait phones: a compact card high on the left, clear of the player and the controls. */
+  .rp {
+    top: max(calc(var(--rsv-left-bottom, 0px) + 64px), 12vh);
+    width: min(54vw, 220px);
+    font-size: 12px;
+  }
+}
+
+/* --- Ride to prison (trip.js): order card, trip bar, speedometer, controls hint --------- */
+body.driving .hud-hotbar,
+body.ordering .hud-prompt,
+body.driving .rp,
+body.on-trip .rp:not(.road) {
+  display: none !important;
+}
+/* While the order card is up the card is the only control. */
+body.ordering .touch-root {
+  display: none !important;
+}
+/* Fuel bar (trip.js), left of the speedometer while at the wheel. */
+.trip-fuel {
+  right: calc(50% + clamp(44px, 6.5vmin, 66px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(10px, 3vmin, 28px));
+  align-items: center;
+  gap: 0.45em;
+  padding: 0.35em 0.7em;
+  font-size: clamp(12px, 2vmin, 17px);
+  background: rgba(12, 14, 20, 0.78);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-radius: 0.8em;
+  pointer-events: none;
+}
+.trip-fuel.on {
+  display: flex;
+}
+.tf-label {
+  letter-spacing: 0.05em;
+  opacity: 0.85;
+}
+.tf-track {
+  width: clamp(60px, 11vmin, 120px);
+  height: 0.7em;
+  padding: 2px;
+  background: #1a1c22;
+  border: 1.5px solid #050608;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.tf-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(#7ee08a, #2eb84a);
+  transform-origin: left center;
+  transition: transform 0.3s;
+}
+.tf-gal {
+  min-width: 4.2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.tf-cond {
+  padding-left: 0.5em;
+  border-left: 1px solid rgba(255, 255, 255, 0.2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tf-cond b {
+  font-weight: 600;
+}
+.tf-cond.low {
+  color: #ff7a6a;
+}
+.trip-fuel.low .tf-fill {
+  background: linear-gradient(#ff7a6a, #e2382c);
+}
+.trip-fuel.empty {
+  border-color: #ff3b30;
+  animation: hunger-pulse 0.8s ease-in-out infinite;
+}
+
+.trip-order,
+.trip-bar,
+.trip-speedo,
+.trip-fuel,
+.trip-hint {
+  position: fixed;
+  z-index: 22;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-weight: 600;
+  color: #fff;
+  user-select: none;
+  -webkit-user-select: none;
+  display: none;
+}
+.trip-order.on,
+.trip-bar.on,
+.trip-speedo.on,
+.trip-hint.on {
+  display: block;
+}
+.trip-order {
+  right: calc(env(safe-area-inset-right, 0px) + clamp(12px, 5vw, 80px));
+  top: 50%;
+  transform: translateY(-50%);
+  width: clamp(240px, 30vw, 340px);
+  box-sizing: border-box;
+  padding: 0.8em 1em 1em;
+  font-size: clamp(14px, 2.2vmin, 18px);
+  background: linear-gradient(#24418f, #182c66);
+  border: 3px solid #0e1a3d;
+  border-top: 10px solid #a8794a;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  touch-action: manipulation;
+  animation: to-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+@keyframes to-in {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) scale(0.85);
+  }
+}
+.to-title {
+  font-weight: 700;
+  font-size: 1.35em;
+  color: #ffc83a;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6);
+}
+.to-body {
+  margin: 0.2em 0 0.5em;
+  line-height: 1.3;
+}
+.to-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.25em 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+.to-row b {
+  color: #9dffb0;
+}
+.to-btns {
+  display: flex;
+  gap: 0.6em;
+  margin-top: 0.8em;
+}
+.to-btn {
+  flex: 1;
+  min-height: 48px;
+  font: 700 1.1em 'Fredoka', system-ui, sans-serif;
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  border: 3px solid rgba(0, 0, 0, 0.35);
+  border-radius: 10px;
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.3), 0 4px 0 rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.to-btn:active {
+  transform: translateY(2px);
+}
+.to-accept {
+  background: linear-gradient(#5fd98a, #2fa65a);
+}
+.to-decline {
+  background: linear-gradient(#f2736b, #c9433b);
+}
+.to-btn kbd {
+  font: inherit;
+  font-size: 0.7em;
+  padding: 0 0.35em;
+  margin-left: 0.25em;
+  background: rgba(255, 255, 255, 0.85);
+  color: #1d2a4d;
+  text-shadow: none;
+  border-radius: 0.25em;
+}
+.touch-ui .to-btn kbd,
+.touch-ui .trip-hint {
+  display: none !important;
+}
+
+/* Trip bar (after the user's reference HUD): a long segmented track with a round
+   marker riding it, the checkpoints as ticks, "Prison" in orange at the end and the
+   miles left underneath. */
+.trip-bar {
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  transform: translateX(-50%);
+  width: min(52vw, 620px);
+  pointer-events: none;
+}
+.trip-bar.on {
+  display: flex;
+  flex-direction: column;
+}
+.tb-label {
+  order: 2;
+  margin-top: 0.15em;
+  text-align: center;
+  font-size: clamp(14px, 2.3vmin, 22px);
+  font-weight: 700;
+  text-shadow: 0 2px 0 #000, 2px 0 0 #000, -2px 0 0 #000, 0 -2px 0 #000;
+}
+.tb-track {
+  order: 1;
+  position: relative;
+  height: clamp(12px, 1.9vmin, 17px);
+  margin: 0.7em 4.4em 0 0.9em;
+  background: repeating-linear-gradient(90deg, #233046 0 14px, #1a2333 14px 17px);
+  border: 2px solid #0b0e14;
+  border-radius: 99px;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+.tb-fill {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #ffd23a, #f29a1c);
+  border-radius: 99px;
+}
+.tb-bus {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 2.1em;
+  height: 2.1em;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 40% 35%, #fff1b0, #ffc83a 60%, #e09a14);
+  border: 2.5px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #111, 0 3px 6px rgba(0, 0, 0, 0.4);
+  font-size: clamp(12px, 2vmin, 16px);
+  z-index: 1;
+}
+.tb-bus::after {
+  content: '🚌';
+  font-size: 1.05em;
+  line-height: 1;
+}
+.tb-cp {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 4px;
+  margin-left: -2px;
+  background: #ffd23a;
+  border-radius: 2px;
+}
+.tb-cp.done {
+  background: #7dff7a;
+}
+/* Many checkpoints (the hour-long road has ~20): hairline ticks so they stay apart at 360 px. */
+.tb-track.many .tb-cp {
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: rgba(255, 210, 58, 0.85);
+}
+.tb-track.many .tb-cp.done {
+  background: #7dff7a;
+}
+.tb-end {
+  position: absolute;
+  right: -0.2em;
+  top: 0.1em;
+  font-size: clamp(15px, 2.6vmin, 24px);
+  font-style: italic;
+  font-weight: 700;
+  color: #f2a51a;
+  transform: rotate(8deg);
+  text-shadow: 0 2px 0 #3a1d00, 2px 0 0 #3a1d00, -2px 0 0 #3a1d00, 0 -2px 0 #3a1d00, 1.5px 1.5px 0 #3a1d00;
+}
+
+.trip-speedo {
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(10px, 3vmin, 28px));
+  transform: translateX(-50%);
+  min-width: 4.2em;
+  padding: 0.15em 0.7em 0.25em;
+  text-align: center;
+  font-size: clamp(14px, 2.4vmin, 20px);
+  background: rgba(12, 14, 20, 0.78);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-radius: 0.8em;
+  pointer-events: none;
+}
+.trip-speedo b {
+  display: block;
+  font-size: 2em;
+  line-height: 1;
+  color: #ffe066;
+}
+.trip-speedo span {
+  font-size: 0.8em;
+  opacity: 0.8;
+}
+.trip-hint {
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + clamp(70px, 10vh, 96px));
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: clamp(12px, 1.8vmin, 15px);
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+}
+.trip-hint kbd {
+  font: inherit;
+  padding: 0 0.3em;
+  margin: 0 0.1em;
+  background: rgba(255, 255, 255, 0.9);
+  color: #1d2a4d;
+  text-shadow: none;
+  border-radius: 0.25em;
+}
+/* Narrow screens: the bar drops below the Boxity toolbar and widens. */
+@media (max-width: 700px) {
+  .trip-bar {
+    /* Under the Boxity toolbar, left-aligned: the right column belongs to the wallet. */
+    top: calc(max(var(--rsv-toolbar-bottom, 0px), env(safe-area-inset-top, 0px)) + 8px);
+    left: calc(env(safe-area-inset-left, 0px) + 12px);
+    transform: none;
+    width: calc(100vw - 150px);
+  }
+  .trip-hint {
+    top: calc(max(var(--rsv-toolbar-bottom, 0px), env(safe-area-inset-top, 0px)) + 132px);
+    white-space: normal;
+    width: 90vw;
+    text-align: center;
+  }
+}
+/* Touch: the speedometer sits in the gap between the stick and the buttons. */
+.touch-ui .trip-speedo,
+.touch-ui .trip-fuel {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+}
+@media (orientation: portrait) and (max-width: 600px) {
+  .touch-ui .trip-speedo {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 190px);
+  }
+  /* Portrait phones: the fuel bar sits centred under the speedometer, above the thumb controls. */
+  .touch-ui .trip-fuel {
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 156px);
+  }
+  .trip-order {
+    right: 50%;
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+    transform: translateX(50%);
+    width: min(92vw, 360px);
+    animation: none;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .trip-order {
+    font-size: 12px;
+    width: clamp(220px, 34vw, 300px);
+    padding: 0.5em 0.8em 0.7em;
+  }
+}
