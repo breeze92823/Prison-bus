@@ -14,7 +14,8 @@
 //              miles ridden since the last one, plus their delivery bonus at the prison.
 // The traits do their work in step 7 (attacks); here they set the pay.
 import { Group } from 'three'
-import { PRISONERS, RESTRAINTS, TRIP } from '../config.js'
+import { DIFFICULTY, PRISONERS, RESTRAINTS, TRIP } from '../config.js'
+import { dangerAt, payScale } from './areas.js'
 import { addCash, spend } from '../economy.js'
 import { run } from './runstats.js'
 import { hasUpgrade, upgrade } from './upgrades.js'
@@ -79,16 +80,19 @@ function rng(seed) {
 const pick = (r, list) => list[Math.floor(r() * list.length)]
 const between = (r, a, b) => a + Math.floor(r() * (b - a + 1))
 
-function pickTrait(r) {
+// `roadDanger` (DIFFICULTY, at the police station): the dangerous traits' weights x
+// roadDanger ^ traitPow, so early stations send mostly calm prisoners.
+function pickTrait(r, roadDanger) {
   const all = Object.entries(P.traits)
-  let t = r() * all.reduce((s, [, v]) => s + v.weight, 0)
-  for (const [k, v] of all) if ((t -= v.weight) < 0) return k
+  const w = (v) => v.weight * (v.danger > 0 ? Math.pow(roadDanger, DIFFICULTY.traitPow) : 1)
+  let t = r() * all.reduce((s, [, v]) => s + w(v), 0)
+  for (const [k, v] of all) if ((t -= w(v)) < 0) return k
   return 'calm'
 }
 
-export function generatePrisoner(seed) {
+export function generatePrisoner(seed, roadDanger = 1) {
   const r = rng(seed)
-  const trait = pickTrait(r)
+  const trait = pickTrait(r, roadDanger)
   const danger = P.traits[trait].danger
   const age = between(r, 22, 58)
   const history = []
@@ -341,7 +345,7 @@ export function createPrisoners({ trip, hud, sfx, report }) {
     if (!queues.has(st)) {
       const r = rng(tripSeed * 7919 + st.index * 104729 + 17)
       const n = between(r, P.waiting[0], P.waiting[1])
-      queues.set(st, Array.from({ length: n }, (_, i) => generatePrisoner(tripSeed * 1000003 + st.index * 97 + i * 13 + 5)))
+      queues.set(st, Array.from({ length: n }, (_, i) => generatePrisoner(tripSeed * 1000003 + st.index * 97 + i * 13 + 5, dangerAt(st.z))))
     }
     return queues.get(st)
   }
@@ -489,12 +493,13 @@ export function createPrisoners({ trip, hud, sfx, report }) {
         if (trip.pinned || trip.aboard) openReports(st)
       }
     },
-    // Pay at a checkpoint gantry (route z cpZ): the miles each prisoner rode since the last.
+    // Pay at a checkpoint gantry (route z cpZ): the miles each prisoner rode since the last,
+    // x the hazard pay of that stretch (payScale at its middle: the harder road pays more).
     payTo(cpZ) {
       let sum = 0
       for (const x of roster) {
         const miles = (Math.max(0, cpZ - x.paidZ) / TRIP.length) * TRIP.displayMiles
-        sum += miles * x.p.perMile
+        sum += miles * x.p.perMile * payScale((cpZ + Math.min(cpZ, x.paidZ)) / 2)
         x.paidZ = Math.max(x.paidZ, cpZ)
       }
       if (sum > 0.005) {

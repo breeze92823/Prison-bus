@@ -425,17 +425,17 @@ export const sfx = {
   },
 }
 
-// --- Ambience + idling engines -----------------------------------------------------
-// One shared engine loop whose loudness follows the nearest idling bus, rather
-// than one oscillator stack per bus (cheap, and it can never stack up).
+// --- Ambience + the driven bus's engine --------------------------------------------
+// The engine loop only sounds while the player drives; parked buses (the lobby
+// pads included) are silent.
 let engineGain = null
 let engineLp = null
 const engineOscs = [] // [oscillator, base frequency]
 let chugRate = null
 let drive = null // 0..1 while the player drives a bus (overrides the distance fade)
 let driveLoad = 0
-// Driving: k = 0..1 engine speed (idle .. redline), load = 0..1 throttle; null hands the
-// loop back to the idling buses.
+// Driving: k = 0..1 engine speed (idle .. redline), load = 0..1 throttle; null
+// silences the loop.
 export function setEngineDrive(k, load = 0) {
   drive = k
   driveLoad = k === null ? 0 : load
@@ -471,7 +471,7 @@ export function startAmbience() {
     wind.start()
     lfo.start()
 
-    // Diesel idle: two detuned low sawtooths + a 'chug' amplitude wobble.
+    // Diesel engine: two detuned low sawtooths + a 'chug' amplitude wobble.
     engineLp = ctx.createBiquadFilter()
     engineLp.type = 'lowpass'
     engineLp.frequency.value = 260
@@ -543,8 +543,8 @@ function chirp(t) {
   }
 }
 
-// Per frame: distance (m) to the nearest idling bus.
-export function updateAmbience(dt, nearestEngine) {
+// Per frame.
+export function updateAmbience(dt) {
   if (!ctx || ctx.state !== 'running') return
   const t = ctx.currentTime
   if (engineGain && drive !== null) {
@@ -556,11 +556,7 @@ export function updateAmbience(dt, nearestEngine) {
     for (const [o, f] of engineOscs) o.frequency.setTargetAtTime(f * (1 + drive * 1.9), t, 0.09)
     chugRate?.setTargetAtTime(11 + drive * 32, t, 0.09)
   } else if (engineGain) {
-    const k = Math.max(0, 1 - nearestEngine / AUDIO.engineRange)
-    engineGain.gain.setTargetAtTime(k * k * 0.22, t, 0.25)
-    engineLp.frequency.setTargetAtTime(180 + k * 220, t, 0.25)
-    for (const [o, f] of engineOscs) o.frequency.setTargetAtTime(f, t, 0.3)
-    chugRate?.setTargetAtTime(11, t, 0.3)
+    engineGain.gain.setTargetAtTime(0, t, 0.25)
   }
   if (roadGain) {
     roadGain.gain.setTargetAtTime(roadWant * roadWant * 0.16, t, 0.2)

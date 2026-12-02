@@ -1,4 +1,4 @@
-import { AREAS, FINALE, NG_LEVEL, TRIP } from '../config.js'
+import { AREAS, DIFFICULTY, TRIP } from '../config.js'
 
 // Areas along the road as pure math (no Three): which area a route z is in and
 // how it blends into the next one (AREAS in config). Everything that differs per
@@ -34,8 +34,6 @@ const LIST = AREAS.list.map((a) => {
     mesa: a.peaks.mesa,
     peakRGB: linear(a.peaks.color),
     plantCdf: w.map((x) => (acc += x / sum)),
-    // New Game+: every route after the first is more dangerous.
-    danger: a.danger * (1 + FINALE.ng.danger * NG_LEVEL),
   }
 })
 export const AREA_COUNT = LIST.length
@@ -65,6 +63,17 @@ export function areaMix(z) {
   }
   return M
 }
+
+// How hard the road is at route z (DIFFICULTY): very easy out of the gate, climbing
+// exponentially to the prison.
+const DK = DIFFICULTY.k
+const DSPAN = Math.expm1(DK)
+export function dangerAt(z) {
+  const f = Math.min(1, Math.max(0, (z - G.z) / TRIP.length))
+  return DIFFICULTY.min + ((DIFFICULTY.max - DIFFICULTY.min) * Math.expm1(DK * f)) / DSPAN
+}
+// Hazard pay at route z: x (1 - payK + payK x danger).
+export const payScale = (z) => 1 - DIFFICULTY.payK + DIFFICULTY.payK * dangerAt(z)
 
 // A blended number (relief, ridge, density, spread, fences, hazeK, peakH, mesa).
 export function areaNum(z, key) {

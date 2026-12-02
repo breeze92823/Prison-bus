@@ -1,5 +1,5 @@
 import { Euler, Object3D, PointLight, Quaternion, SpotLight, Vector3 } from 'three'
-import { CONDITION, FINALE, FUEL, HAZARDS, HEADLIGHTS, NG_LEVEL, PHYSICS, POTHOLES, STREAM, TERRAIN, TRIP, WORKSHOP } from '../config.js'
+import { CONDITION, FUEL, HAZARDS, HEADLIGHTS, PHYSICS, POTHOLES, STREAM, TERRAIN, TRIP, WORKSHOP } from '../config.js'
 import { inputState } from '../input.js'
 import { carryPlayer, player, script, setKillFloor } from '../player.js'
 import { setEngineDrive, setRoadNoise } from '../audio.js'
@@ -12,6 +12,7 @@ import { RAPIER, alpha, onLateTick, world } from '../physics.js'
 import { onShift, origin, resetOrigin, shiftOrigin } from '../origin.js'
 import { centerX, crossOffset, groundY, lotDrivable, lotZone, onSideRoad, onTarmac, roadEnd, roadNoise, rockAt, sideSolidAt, smoothGroundY } from './routepath.js'
 import { railAt } from './roadplan.js'
+import { payScale } from './areas.js'
 import { obstacleInRect } from './obstacles.js'
 import { WHEEL_A, WHEEL_S, createSuspension } from './suspension.js'
 import { BUS } from '../lobby/bus.js'
@@ -45,6 +46,8 @@ import { createGroundPatch } from './groundpatch.js'
 const O = WORKSHOP.origin
 const D = TRIP.drive
 const G = TRIP.gate
+// Checkpoint pay per prisoner at the first and last gantry (hazard pay rises along the road).
+const CP_PAY = [TRIP.checkpoints[0], TRIP.checkpoints.at(-1)].map((f) => Math.round(TRIP.checkpointCash * payScale(G.z + f * TRIP.length)))
 const F = WORKSHOP.fence
 const GR = WORKSHOP.garage
 // Body sample points (along, across) in metres: hood tip to tail, both sides.
@@ -233,8 +236,8 @@ export function createTrip(workshop, ride, deps) {
     <div class="to-title"></div>
     <div class="to-body">Drive the bus to the <b>State Prison</b>.</div>
     <div class="to-row"><span>Distance</span><b>${TRIP.displayMiles} mi</b></div>
-    <div class="to-row"><span>Pay</span><b>Big payout at the prison: per prisoner + stars</b></div>${NG_LEVEL ? `<div class="to-row"><span>New Game+</span><b>Tougher road, +${Math.round(FINALE.ng.pay * NG_LEVEL * 100)}% pay</b></div>` : ''}
-    <div class="to-row"><span>Checkpoints</span><b>${TRIP.checkpoints.length} × $${TRIP.checkpointCash} per prisoner</b></div>
+    <div class="to-row"><span>Pay</span><b>Big payout at the prison: per prisoner + stars</b></div>
+    <div class="to-row"><span>Checkpoints</span><b>${TRIP.checkpoints.length} × $${CP_PAY[0]}–$${CP_PAY[1]} per prisoner (more further on)</b></div>
     <div class="to-btns">
       <button class="to-btn to-accept" type="button">ACCEPT <kbd>E</kbd></button>
       <button class="to-btn to-decline" type="button">DECLINE <kbd>Q</kbd></button>
@@ -358,7 +361,7 @@ export function createTrip(workshop, ride, deps) {
     if (ordering) {
       // The mode can change between trips (the Create Lobby panel) without a reload.
       const tag = runMode().tag
-      const title = `NEW ORDER${NG_LEVEL ? ` · ROUTE ${NG_LEVEL + 1}` : ''}${tag ? ` · ${tag}` : ''}`
+      const title = `NEW ORDER${tag ? ` · ${tag}` : ''}`
       const el = order.querySelector('.to-title')
       if (el.textContent !== title) el.textContent = title
     }
@@ -548,8 +551,9 @@ export function createTrip(workshop, ride, deps) {
     while (passed < TRIP.checkpoints.length && d >= TRIP.checkpoints[passed]) {
       cpEls[passed].classList.add('done')
       passed++
-      // Checkpoint pay: TRIP.checkpointCash for each prisoner aboard (an empty bus gets none).
-      const pay = TRIP.checkpointCash * occupied.size
+      // Checkpoint pay: TRIP.checkpointCash for each prisoner aboard (an empty bus gets none),
+      // x the hazard pay there (areas.js payScale: the harder road further on pays more).
+      const pay = Math.round(TRIP.checkpointCash * payScale(G.z + TRIP.checkpoints[passed - 1] * TRIP.length)) * occupied.size
       if (pay) addCash(pay)
       sfx.checkpoint()
       toast(`Checkpoint ${passed}/${TRIP.checkpoints.length}!${pay ? ` +$${pay} for ${occupied.size} prisoner${occupied.size > 1 ? 's' : ''} aboard` : ' (no prisoners aboard: no pay)'}`, pay ? 'good' : undefined)
@@ -618,7 +622,7 @@ export function createTrip(workshop, ride, deps) {
     for (const el of cpEls) el.classList.remove('done')
     lastMilesText = ''
     setUi()
-    toast(NG_LEVEL ? `Route ${NG_LEVEL + 1} (New Game+): a new highway, tougher bandits, better pay. Drive to the prison!` : 'Drive the bus to the prison!', 'good')
+    toast('Drive the bus to the prison!', 'good')
     run.reset((clock.day - 1) * 24 + clock.hours) // this trip's stats for the stars (finale.js)
   }
   // Decline the order: get up from the driver's seat (the bus stays parked).
@@ -1313,6 +1317,7 @@ export function createTrip(workshop, ride, deps) {
       ride.root.visible = false
       setWreck(true)
       setUi()
+      setRoadNoise(0, 0) // leaving mid-drive must not carry the tyre roar into the lobby
       if (engineOn) {
         engineOn = false
         setEngineDrive(null)

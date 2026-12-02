@@ -1,6 +1,6 @@
 // The results card at the prison (level/finale.js scores the trip): stars, what earned
-// them, the payout lines, and two ways on: New Game+ (the next route) or back to the yard.
-// Works with mouse, keys (Enter = yard, N = New Game+) and touch (44px+ buttons).
+// them, the payout lines, and the way back to the yard. Works with mouse, keys (Enter /
+// Space) and touch (44px+ button).
 import './finale.css'
 
 export function createFinaleCard({ sfx }) {
@@ -23,7 +23,6 @@ export function createFinaleCard({ sfx }) {
   window.addEventListener('keydown', (e) => {
     if (root.hidden) return
     if (e.code === 'Enter' || e.code === 'Space') close('yard')
-    else if (e.code === 'KeyN' && root.querySelector('.fin-next:not([disabled])')) close('next')
     e.stopPropagation()
   }, { capture: true })
 
@@ -31,13 +30,13 @@ export function createFinaleCard({ sfx }) {
     get open() {
       return !root.hidden
     },
-    // r: finale.js score(); canNext: another route exists; onChoice('yard' | 'next').
-    show(r, { canNext, onChoice }) {
+    // r: finale.js score(); onChoice('yard') once the player leaves the card.
+    show(r, { onChoice }) {
       done = onChoice
       root.innerHTML = `
         <div class="fin-panel" role="dialog" aria-label="Delivery results">
           <div class="fin-title">DELIVERED!</div>
-          <div class="fin-sub">State Prison · Route ${r.route}</div>
+          <div class="fin-sub">State Prison</div>
           <div class="fin-stars">${[1, 2, 3, 4, 5].map((i) => `<span class="fin-star${i <= r.stars ? ' on' : ''}" style="--i:${i}">★</span>`).join('')}</div>
           <ul class="fin-checks">${r.checks.map((c) => `<li class="${c.ok ? 'ok' : 'miss'}"><i>${c.ok ? '✔' : '✖'}</i>${c.text}</li>`).join('')}</ul>
           <div class="fin-extra">${r.extras.camps} camp${r.extras.camps === 1 ? '' : 's'} cleared · ${r.extras.fought} roadblock${r.extras.fought === 1 ? '' : 's'} fought · ${money(r.extras.tolls)} in tolls${r.extras.lost ? ` · ${r.extras.lost} prisoner${r.extras.lost === 1 ? '' : 's'} lost` : ''}</div>
@@ -47,12 +46,10 @@ export function createFinaleCard({ sfx }) {
           </div>
           <div class="fin-btns">
             <button class="fin-btn fin-yard" type="button">BACK TO THE YARD <kbd>Enter</kbd></button>
-            <button class="fin-btn fin-next" type="button" ${canNext ? '' : 'disabled'}>${canNext ? `NEW GAME+ · ROUTE ${r.route + 1} <kbd>N</kbd>` : 'LAST ROUTE DONE'}</button>
           </div>
-          <div class="fin-note">${canNext ? 'New Game+: a new highway with tougher bandits and better pay. Your upgrades, cash and items carry over.' : 'You have driven every route. Ride again any time!'}</div>
+          <div class="fin-note">Your upgrades, cash and items stay. Ride again any time!</div>
         </div>`
       root.querySelector('.fin-yard').addEventListener('click', () => close('yard'))
-      root.querySelector('.fin-next').addEventListener('click', () => close('next'))
       root.hidden = false
       document.body.classList.add('finale-open')
       document.exitPointerLock?.()
