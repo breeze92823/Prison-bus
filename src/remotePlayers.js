@@ -15,7 +15,7 @@ import { disposeAnimator, makeAnimator } from './avatar/animator.js'
 const angleDelta = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
 const MAX = COARSE_POINTER ? NET.maxRemotesTouch : NET.maxRemotes
 
-class Remote {
+export class Remote {
   constructor(scene) {
     this.scene = scene
     this.group = new THREE.Group()
@@ -87,12 +87,14 @@ class Remote {
     this.label = null
   }
 
-  update(p, dt, distance) {
+  // Look, name, hand and emote from the roster entry (emptyHanded: sat down on a ride).
+  sync(p, emptyHanded = false) {
     this.syncAvatar(p.avatar)
     this.syncName(p.username || 'Player')
-    if (p.held !== this.heldId) {
-      this.heldId = p.held
-      this.held.set(p.held)
+    const held = emptyHanded ? '' : p.held
+    if (held !== this.heldId) {
+      this.heldId = held
+      this.held.set(held)
     }
     this.accountId = p.accountId
     const emoteKey = p.emote ? `${p.emoteSeq}:${p.emote}` : ''
@@ -101,6 +103,23 @@ class Remote {
       if (p.emote) this.animator.emote.play(p.emote)
       else this.animator.emote.stop()
     }
+  }
+
+  hide() {
+    this.group.visible = false
+    this.held.update(this.group)
+  }
+
+  // Already placed (crewview.js): show it and run its animation.
+  animate(dt, visible, { seated, speed, verticalVelocity }) {
+    this.group.visible = visible
+    this.animator?.update(dt, { grounded: seated || Math.abs(verticalVelocity) < 0.8, speed, verticalVelocity: seated ? 0 : verticalVelocity, turn: 0, seated })
+    this.group.updateMatrixWorld()
+    this.held.update(this.group)
+  }
+
+  update(p, dt, distance) {
+    this.sync(p)
     const g = this.group
     const jumped = Math.hypot(p.x - g.position.x, p.z - g.position.z) > 8 // respawned: don't glide there
     const k = this.placed && !jumped ? 1 - Math.exp(-NET.remoteLerp * dt) : 1

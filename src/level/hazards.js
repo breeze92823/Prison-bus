@@ -21,7 +21,7 @@
 // update() returns the HUD prompt; swing() is tried before the prisoners' fight (combat.js).
 import { Vector3 } from 'three'
 import { ATTACKS, CAMPS, HAZARDS, WORKSHOP } from '../config.js'
-import { addCash, spend } from '../economy.js'
+import { addCash, economy, spend } from '../economy.js'
 import { origin } from '../origin.js'
 import { clock } from '../clock.js'
 import { BUS } from '../lobby/bus.js'
@@ -43,7 +43,8 @@ const WHEELS = [[W.x, W.front], [-W.x, W.front], [W.x, W.rear], [-W.x, W.rear]]
 const WHEEL_NAMES = ['front left', 'front right', 'rear left', 'rear right']
 const FOOD = ['water', 'soda', 'chips', 'chocolate', 'sandwich', 'bandage', 'medkit', 'jerrycan']
 
-export function createHazards({ trip, hud, sfx, menu, combat, prisoners }) {
+export function createHazards({ trip, hud, sfx, menu, combat, prisoners, crew }) {
+  let termsFor = -1 // the roadblock whose terms menu was last opened
   const prevWheel = WHEELS.map(() => ({ x: 0, z: 0, ok: false }))
   const warned = new Set()
   let thiefT = 0
@@ -68,6 +69,7 @@ export function createHazards({ trip, hud, sfx, menu, combat, prisoners }) {
         const p = e.across(b.home.u, b.home.dz)
         return { x: p.x, z: e.h.z + p.z, hp: B.hp * (e.h.danger ?? 1) * enemyScale(), mode: 'idle', hitT: 0, downT: 0, walk: 0, face: Math.PI, home: b.home }
       })
+      for (const j of s.downs?.keys() ?? []) if (s.bandits[j]) s.bandits[j].mode = 'gone' // dealt with before we got here
     }
     return s.bandits
   }
@@ -95,35 +97,79 @@ export function createHazards({ trip, hud, sfx, menu, combat, prisoners }) {
   const boostOf = (h) => (h.camp >= 0 && !campState.get(h.camp)?.cleared ? Math.min(CAMPS.spreadMax, CAMPS.spread * Math.max(0, clock.day - 1)) : 0)
   const tollOf = (h) => Math.round((h.toll * (1 + boostOf(h))) / 10) * 10
 
+  // The trunk rolls aside. how: 'paid' | 'ram' (the bandits keep out of it) | 'chop'.
+  function open(s, how) {
+    if (s.cleared) return false
+    if (how !== 'chop') s.paid = true
+    s.cleared = true
+    s.roll = { t: 0 }
+    return true
+  }
+  const blockMenuDone = (h) => termsFor === h.index && menu.isOpen && menu.close()
+  function down(b, mine) {
+    if (b.mode === 'down' || b.mode === 'gone') return
+    b.hp = 0
+    b.mode = 'down'
+    b.downT = 3.5
+    b.theirs = !mine // a teammate's: their Cash
+  }
+
+  // --- The team's roadblocks and strips (crew.js facts): hz:<index>:<what> ----------------
+  crew?.on('hz:', (key, v, mine, by) => {
+    const [index, what] = key.split(':')
+    const h = HAZARD_LIST.find((x) => x.index === Number(index))
+    if (!h) return
+    const s = stateOf(h)
+    if (what === 'x') {
+      s.removed = true
+      for (const e of liveHazards) if (e.h === h) e.mesh.visible = false
+    } else if (what === 'c') {
+      if (mine && v === 'paid' && !s.cleared) settle(h)
+      else if (open(s, v) && !mine) hud.toast(v === 'paid' ? `${crew.nameOf(by)} paid the bandits' toll. The road is opening.` : 'Your team cleared the roadblock.', 'good')
+      blockMenuDone(h)
+    } else if (what === 'h') {
+      if (!s.paid && !s.cleared) s.hostile = true
+    } else if (what.startsWith('cut')) {
+      s.cuts[Number(what.slice(3))] = true
+      if (s.cuts[0] && s.cuts[1]) open(s, 'chop')
+    } else if (what.startsWith('b')) {
+      const j = Number(what.slice(1))
+      ;(s.downs ??= new Map()).set(j, mine)
+      if (s.bandits?.[j] && !mine) down(s.bandits[j], false)
+    }
+  })
+
   // --- The roadblock's terms ---
   function goHostile(e, why) {
     const s = stateOf(e.h)
     if (s.hostile || s.paid || s.cleared) return
     s.hostile = true
+    crew?.world(`hz:${e.h.index}:h`)
     sfx.growl()
     hud.toast(why ?? 'The bandits are coming for you! Fight back (F / click / HIT).', 'bad')
   }
-  function pay(e) {
-    const s = stateOf(e.h)
-    const toll = tollOf(e.h)
+  // Charges the toll and opens the road.
+  function settle(h) {
+    const toll = tollOf(h)
     if (!spend(toll)) return false
     run.tolls += toll
-    s.paid = true
-    s.cleared = true
-    s.roll = { t: 0 }
+    open(stateOf(h), 'paid')
     sfx.buy()
     hud.toast(`Paid the toll ($${toll}). They roll the trunk off the road.`, 'good')
     return true
+  }
+  function pay(e) {
+    // In a team, claim it first: two paying at once charges only the first.
+    if (economy.cash >= tollOf(e.h) && crew?.claim(`hz:${e.h.index}:c`, 'paid')) return true
+    return settle(e.h)
   }
   // Ramming (the Ram Bar upgrade): the trunk knocked off the road, the bandits diving clear
   // (they keep out of it), the engine pays (less with Armor Plating).
   const ramDamage = () => Math.round(upgrade('ram').engine * (hasUpgrade('armor') ? upgrade('armor').k : 1))
   function ram(e) {
     const s = stateOf(e.h)
-    if (s.cleared) return
-    s.paid = true // out of the way, not fighting
-    s.cleared = true
-    s.roll = { t: 0 }
+    if (!open(s, 'ram')) return
+    crew?.world(`hz:${e.h.index}:c`, 'ram')
     trip.fix('engine', Math.max(0, trip.condition.engine - ramDamage()))
     sfx.bump(1)
     sfx.punch(1.3)
@@ -131,6 +177,7 @@ export function createHazards({ trip, hud, sfx, menu, combat, prisoners }) {
   }
   function terms(e) {
     const s = stateOf(e.h)
+    termsFor = e.h.index
     menu.open(() => ({
       title: 'BANDIT ROADBLOCK',
       icon: '🪓',
@@ -140,7 +187,7 @@ export function createHazards({ trip, hud, sfx, menu, combat, prisoners }) {
           rows: [
             { icon: '💵', name: `Pay the toll`, desc: 'They roll the trunk aside and let you through', note: boostOf(e.h) ? `Up ${Math.round(boostOf(e.h) * 100)}%: their camp nearby is growing` : undefined, price: tollOf(e.h), disabled: s.paid || s.cleared, act: () => pay(e) && menu.close() },
             { icon: '👊', name: 'Fight them', desc: `${e.h.bandits} bandits. Then chop the trunk with your Axe`, price: 0, label: 'FIGHT', disabled: s.hostile || s.cleared, act: () => { menu.close(); goHostile(e, 'Get out and fight! Then chop the trunk at both marks with the Axe.') } },
-            { icon: '🚌', name: 'Ram through', desc: `Knock the trunk aside: engine -${ramDamage()}%`, note: hasUpgrade('ram') ? undefined : 'Needs the Ram Bar (a bus upgrade)', price: 0, label: 'RAM', disabled: !hasUpgrade('ram') || s.cleared || !trip.pinned, act: () => { menu.close(); ram(e) } },
+            { icon: '🚌', name: 'Ram through', desc: `Knock the trunk aside: engine -${ramDamage()}%`, note: hasUpgrade('ram') ? undefined : 'Needs the Ram Bar (a bus upgrade)', price: 0, label: 'RAM', disabled: !hasUpgrade('ram') || s.cleared || !trip.seated || trip.following, act: () => { menu.close(); ram(e) } },
             { icon: '↩', name: 'Not now', desc: 'Think it over', price: 0, label: 'BACK', act: () => menu.close() },
           ],
         },
@@ -210,13 +257,14 @@ export function createHazards({ trip, hud, sfx, menu, combat, prisoners }) {
       if (!best) return false
       swingCool = ATTACKS.player.every
       const armed = heldId && !FOOD.includes(heldId)
+      if (best.s.mode === 'down') return false
       best.s.hp -= armed ? ATTACKS.player.weapon * weaponPower(heldId) : ATTACKS.player.fists
       best.s.hitT = Math.max(best.s.hitT, 0.5)
       sfx.punch(armed ? 1.2 : 0.8)
       goHostile(best.e)
       if (best.s.hp <= 0) {
-        best.s.mode = 'down'
-        best.s.downT = 3.5
+        down(best.s, true)
+        crew?.world(`hz:${best.e.h.index}:b${banditsOf(best.e).indexOf(best.s)}`)
       }
       return true
     },
@@ -365,6 +413,7 @@ export function createHazards({ trip, hud, sfx, menu, combat, prisoners }) {
           if (b.mode === 'down') {
             if ((b.downT -= dt) <= 0) {
               b.mode = 'gone'
+              if (b.theirs) continue
               const cash = Math.round(B.loot[0] + Math.random() * (B.loot[1] - B.loot[0]))
               addCash(cash)
               hud.toast(`A bandit ran off, dropping $${cash}.`, 'good')
@@ -416,10 +465,10 @@ export function createHazards({ trip, hud, sfx, menu, combat, prisoners }) {
             }
             prompt = hold(dt, `cut:${e.h.index}:${i}`, 'Chop Trunk', H.cutHold, pressing, () => {
               s.cuts[i] = true
+              crew?.world(`hz:${e.h.index}:cut${i}`)
               sfx.fit()
               if (s.cuts[0] && s.cuts[1]) {
-                s.cleared = true
-                s.roll = { t: 0 }
+                open(s, 'chop')
                 hud.toast('Trunk cleared! The road is open.', 'good')
               }
             })
@@ -428,8 +477,8 @@ export function createHazards({ trip, hud, sfx, menu, combat, prisoners }) {
           if (!prompt && hasUpgrade('winch') && near < 12) {
             prompt = hold(dt, `winch:${e.h.index}`, 'Winch the Trunk Away', upgrade('winch').hold, pressing, () => {
               s.cuts = [true, true]
-              s.cleared = true
-              s.roll = { t: 0 }
+              open(s, 'chop')
+              crew?.world(`hz:${e.h.index}:c`, 'chop')
               sfx.fit()
               hud.toast('Winched it clear! The road is open.', 'good')
             })
@@ -443,7 +492,7 @@ export function createHazards({ trip, hud, sfx, menu, combat, prisoners }) {
       // --- Thieves at a bus parked in the open ---
       const busStill = Math.abs(trip.speed) < 0.4
       const away = Math.hypot(you.x - bus.x, you.z - bus.z)
-      if (!aboard && busStill && away > H.thief.away && !lotDrivable(bus.x, bus.z)) {
+      if (!trip.following && !aboard && busStill && away > H.thief.away && !lotDrivable(bus.x, bus.z)) {
         thiefT += dt
         if (thiefT >= H.thief.every) {
           thiefT = 0
@@ -483,6 +532,7 @@ export function createHazards({ trip, hud, sfx, menu, combat, prisoners }) {
         if (u < h.u0 - 1.6 || u > h.u1 + 1.6) continue
         return hold(dt, `drag:${h.index}`, 'Drag the Spike Strip away', H.dragHold, pressing, () => {
           stateOf(h).removed = true
+          crew?.world(`hz:${h.index}:x`)
           for (const e of liveHazards) if (e.h === h) e.mesh.visible = false
           sfx.pickup()
         })

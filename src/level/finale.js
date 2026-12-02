@@ -10,7 +10,8 @@ const S = FINALE.stars
 
 // The trip's result: { stars, checks: [{ ok, text }], lines: [{ text, cash }], cash, wins, extras }.
 // delivered: prisoners in the bus at the gate; condition: trip.condition; hours: game hours now.
-export function score({ delivered, condition, hours }) {
+// shares: teammates splitting the prisoners' pay (1 alone).
+export function score({ delivered, shares = 1, condition, hours }) {
   const took = Math.max(0, hours - run.startHours)
   const bus = (condition.engine + condition.cage) / 2
   const checks = [
@@ -28,7 +29,7 @@ export function score({ delivered, condition, hours }) {
   const stars = checks.filter((c) => c.ok).length
   const lines = [
     { text: 'Delivery fee', cash: FINALE.base },
-    { text: `${delivered} prisoner${delivered === 1 ? '' : 's'} delivered`, cash: delivered * FINALE.perPrisoner },
+    { text: `${delivered} prisoner${delivered === 1 ? '' : 's'} delivered${shares > 1 ? `, split ${shares} ways` : ''}`, cash: Math.round((delivered * FINALE.perPrisoner) / shares) },
     { text: `${stars} star${stars === 1 ? '' : 's'}`, cash: stars * FINALE.perStar },
   ]
   // Season Pass: a share on top of the lot.

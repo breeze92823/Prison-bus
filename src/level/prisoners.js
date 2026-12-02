@@ -16,7 +16,7 @@
 import { Group } from 'three'
 import { DIFFICULTY, PRISONERS, RESTRAINTS, TRIP } from '../config.js'
 import { dangerAt, payScale } from './areas.js'
-import { addCash, spend } from '../economy.js'
+import { addCash, spend, economy } from '../economy.js'
 import { run } from './runstats.js'
 import { hasUpgrade, upgrade } from './upgrades.js'
 
@@ -321,7 +321,13 @@ function seatedModel(p) {
   return bake(g, true)
 }
 
-export function createPrisoners({ trip, hud, sfx, report }) {
+export function createPrisoners({ trip, hud, sfx, report, crew }) {
+  // A team shares the reports and the prisoners, and splits their pay at the prison (pot).
+  const decided = new Set() // prisoner keys already accepted or declined
+  let team = false
+  let pot = 0
+  let shares = 1
+  let showing = null // { st, key, next } while a report is up
   const roster = [] // { p, seat, model, paidZ }
   const queues = new Map() // police stop -> pending prisoners
   let tripSeed = 1
@@ -345,18 +351,19 @@ export function createPrisoners({ trip, hud, sfx, report }) {
     if (!queues.has(st)) {
       const r = rng(tripSeed * 7919 + st.index * 104729 + 17)
       const n = between(r, P.waiting[0], P.waiting[1])
-      queues.set(st, Array.from({ length: n }, (_, i) => generatePrisoner(tripSeed * 1000003 + st.index * 97 + i * 13 + 5, dangerAt(st.z))))
+      queues.set(st, Array.from({ length: n }, (_, i) => Object.assign(generatePrisoner(tripSeed * 1000003 + st.index * 97 + i * 13 + 5, dangerAt(st.z)), { key: `${st.index}:${i}` })))
     }
     return queues.get(st)
   }
+  const pending = (st) => queueFor(st).filter((p) => !decided.has(p.key))
   // The free bench seats, back rows first.
   function freeSeat() {
     const taken = new Set(roster.map((x) => x.seat))
-    const order = SEATS.map((s, i) => i).filter((i) => i > 0 && !taken.has(i)).sort((a, b) => SEATS[a].z - SEATS[b].z || SEATS[a].x - SEATS[b].x)
+    const order = SEATS.map((s, i) => i).filter((i) => i > 0 && !taken.has(i) && !trip.seatBusy(i)).sort((a, b) => SEATS[a].z - SEATS[b].z || SEATS[a].x - SEATS[b].x)
     return order[0] ?? -1
   }
-  function board(p, restraint = 'cuffs') {
-    const seat = freeSeat()
+  function board(p, restraint = 'cuffs', wanted = -1) {
+    const seat = wanted > 0 && SEATS[wanted] && !roster.some((x) => x.seat === wanted) ? wanted : freeSeat()
     if (seat < 0) return false
     const model = seatedModel(p)
     trip.addRider(seat, model)
@@ -371,54 +378,95 @@ export function createPrisoners({ trip, hud, sfx, report }) {
     hud.setPrisoners(roster.length, capacity())
   }
 
+  const restraintOf = (id) => RESTRAINTS.find((x) => x.id === id) ?? RESTRAINTS[0]
+  const canPay = (r) => {
+    if (!r.price || economy.cash >= r.price) return true
+    sfx.error()
+    hud.toast(`Not enough Cash for the ${r.name.toLowerCase()} ($${r.price}).`, 'bad')
+    return false
+  }
   // Open the reports for a police stop (the bus must be on its lot).
   function openReports(st) {
     lastPolice = st
-    const q = queueFor(st)
-    if (!q.length) {
+    if (!pending(st).length) {
       hud.toast('No prisoners waiting here.')
       return
     }
+    const total = pending(st).length
     const next = () => {
-      const p = q[0]
+      const left = pending(st)
+      const p = left[0]
       if (!p) {
+        showing = null
         report.close()
         countdown = 3.2
         return
       }
-      showBanner(`Report ${1 + (total - q.length)} of ${total}`)
+      const index = Math.max(0, total - left.length)
+      showing = { st, key: p.key, next }
+      showBanner(`Report ${1 + index} of ${total}`)
       report.open({
         prisoner: p,
-        index: total - q.length,
+        index,
         total,
         seated: roster.length,
         capacity: capacity(),
-        onAccept(restraint) {
-          if (roster.length >= capacity()) return
-          const r = RESTRAINTS.find((x) => x.id === restraint) ?? RESTRAINTS[0]
-          if (r.price && !spend(r.price)) {
-            sfx.error()
-            hud.toast(`Not enough Cash for the ${r.name.toLowerCase()} ($${r.price}).`, 'bad')
-            return
+        onAccept(id) {
+          if (decided.has(p.key) || roster.length >= capacity()) return
+          const r = restraintOf(id)
+          if (!canPay(r)) return
+          decided.add(p.key)
+          // In a team the first answer the server takes counts, and everyone boards from it.
+          if (!crew?.claim(`rep:${p.key}`, `${r.id}|${freeSeat()}`)) {
+            if (r.price) spend(r.price)
+            board(p, r.id)
           }
-          q.shift()
-          board(p, r.id)
           next()
         },
         onDecline() {
-          q.shift()
+          if (decided.has(p.key)) return
+          decided.add(p.key)
+          crew?.claim(`rep:${p.key}`, 'no')
           sfx.click()
           next()
         },
         onClose() {
+          showing = null
           dismissedAt = st
           showBanner(null)
         },
       })
     }
-    const total = q.length
     next()
   }
+  // The team's answer to a report (crew.js facts).
+  crew?.on('rep:', (key, v, mine, by) => {
+    const [stop, i] = key.split(':').map(Number)
+    const st = policeStops.find((s) => s.index === stop)
+    const p = st && queueFor(st)[i]
+    if (!p) return
+    decided.add(key)
+    if (v !== 'no' && !roster.some((x) => x.p.key === key)) {
+      const [id, seat] = String(v).split('|')
+      const r = restraintOf(id)
+      if (mine && r.price) spend(r.price)
+      board(p, r.id, Number(seat))
+      if (!mine) hud.toast(`${crew.nameOf(by)} accepted ${p.name}.`)
+    } else if (!mine && v === 'no') hud.toast(`${crew.nameOf(by)} declined ${p.name}.`)
+    if (showing?.key === key && report.isOpen) showing.next()
+  })
+  function drop(x) {
+    const i = roster.indexOf(x)
+    if (i < 0) return
+    if (x.fight?.npc) trip.rideRoot.remove(x.fight.npc)
+    trip.removeRider(x.seat, x.model)
+    roster.splice(i, 1)
+    refreshHud()
+  }
+  crew?.on('gone:', (key) => {
+    const x = roster.find((r) => r.p.key === key)
+    if (x) drop(x)
+  })
   // Which police stop's lot is the bus parked on (or null)?
   function policeLot() {
     const b = trip.busRoute
@@ -452,15 +500,11 @@ export function createPrisoners({ trip, hud, sfx, report }) {
     },
     // A prisoner leaves the bus without pay (taken back into custody after you die).
     remove(x) {
-      const i = roster.indexOf(x)
-      if (i < 0) return
-      if (x.fight?.npc) trip.rideRoot.remove(x.fight.npc)
-      trip.removeRider(x.seat, x.model)
-      roster.splice(i, 1)
-      refreshHud()
+      crew?.world(`gone:${x.p.key}`)
+      drop(x)
     },
     waitingAt(st) {
-      return queueFor(st).length
+      return pending(st).length
     },
     atDoors(st) {
       if (policeLot() !== st) {
@@ -484,12 +528,13 @@ export function createPrisoners({ trip, hud, sfx, report }) {
       if (!st) {
         parkedFor = 0
         if (dismissedAt) dismissedAt = null
+        showing = null
         if (report.isOpen) report.close()
         return
       }
       if (Math.abs(trip.speed) < 0.4) parkedFor += dt
       else parkedFor = 0
-      if (parkedFor > 1 && !report.isOpen && countdown <= 0 && dismissedAt !== st && queueFor(st).length) {
+      if (parkedFor > 1 && !report.isOpen && countdown <= 0 && dismissedAt !== st && pending(st).length) {
         if (trip.pinned || trip.aboard) openReports(st)
       }
     },
@@ -504,17 +549,34 @@ export function createPrisoners({ trip, hud, sfx, report }) {
       }
       if (sum > 0.005) {
         const cash = Math.round(sum * 100) / 100
-        addCash(cash)
-        hud.toast(`Transport pay for ${roster.length} prisoner${roster.length > 1 ? 's' : ''}: +$${cash.toFixed(2)}`, 'good')
+        this.earn(cash)
+        hud.toast(`Transport pay for ${roster.length} prisoner${roster.length > 1 ? 's' : ''}: +$${cash.toFixed(2)}${team ? ' to the team pot' : ''}`, 'good')
       }
     },
-    // At the prison: the rest of the miles plus every delivery bonus.
+    // Prisoner pay: yours at once alone; a team's waits in the pot for the prison.
+    earn(cash) {
+      if (team) pot += cash
+      else addCash(cash)
+    },
+    // How many split the prisoners' pay (fixed once delivered).
+    get shares() {
+      return team ? shares : 1
+    },
+    // At the prison: the rest of the miles plus every delivery bonus, then a team's split between
+    // those who made it.
     deliver() {
-      if (!roster.length) return
-      this.payTo(roadEnd)
-      const bonus = roster.reduce((s, x) => s + x.p.delivery, 0)
-      addCash(bonus)
-      hud.toast(`${roster.length} prisoner${roster.length > 1 ? 's' : ''} delivered! Bonus +$${bonus}`, 'good')
+      if (team) shares = crew.shares
+      if (roster.length) {
+        this.payTo(roadEnd)
+        const bonus = roster.reduce((s, x) => s + x.p.delivery, 0)
+        this.earn(bonus)
+        hud.toast(`${roster.length} prisoner${roster.length > 1 ? 's' : ''} delivered! Bonus +$${bonus}${team ? ' to the team pot' : ''}`, 'good')
+      }
+      if (!team || pot <= 0) return
+      const share = Math.round((pot / shares) * 100) / 100
+      addCash(share)
+      hud.toast(`Team pot $${pot.toFixed(2)}, split ${shares} way${shares > 1 ? 's' : ''}: your share +$${share.toFixed(2)}`, 'good')
+      pot = 0
     },
     reset() {
       for (const x of roster) {
@@ -524,7 +586,12 @@ export function createPrisoners({ trip, hud, sfx, report }) {
       lastPolice = null
       roster.length = 0
       queues.clear()
-      tripSeed = (Math.random() * 1e9) | 0
+      team = !!crew?.seed
+      tripSeed = crew?.seed || (Math.random() * 1e9) | 0
+      decided.clear()
+      showing = null
+      pot = 0
+      shares = 1
       dismissedAt = null
       countdown = -1
       showBanner(null)

@@ -156,6 +156,44 @@ export function createTrip(workshop, ride, deps) {
   // Fuel: the tank, whether the engine is running (on the road with fuel in it), and
   // the warnings already given this dip.
   const fuel = createFuel()
+  // The shared team ride (crew.js): `crew.following` = a teammate's client drives this bus, and
+  // changes made here (fuel, repairs) are sent to it as well.
+  const crew = deps.crew
+  const following = () => !!crew?.following && onRoad()
+  const share = (op, a, b) => following() && crew.sendOp(op, a, b)
+  const sharedFuel = {
+    get gallons() {
+      return fuel.gallons
+    },
+    get frac() {
+      return fuel.frac
+    },
+    get empty() {
+      return fuel.empty
+    },
+    get reserve() {
+      return fuel.reserve
+    },
+    get unlimited() {
+      return fuel.unlimited
+    },
+    get space() {
+      return fuel.space
+    },
+    add(g) {
+      share('fuelAdd', g)
+      return fuel.add(g)
+    },
+    set(g) {
+      share('fuelSet', g)
+      fuel.set(g)
+    },
+    setUnlimited() {
+      share('fuelUnlimited')
+      fuel.setUnlimited()
+    },
+  }
+  let simT = 0 // s of physics, stamped on the snapshots
   let running = false
   let lowWarned = false
   let sputter = 0
@@ -554,7 +592,7 @@ export function createTrip(workshop, ride, deps) {
       // Checkpoint pay: TRIP.checkpointCash for each prisoner aboard (an empty bus gets none),
       // x the hazard pay there (areas.js payScale: the harder road further on pays more).
       const pay = Math.round(TRIP.checkpointCash * payScale(G.z + TRIP.checkpoints[passed - 1] * TRIP.length)) * occupied.size
-      if (pay) addCash(pay)
+      if (pay) deps.earn ? deps.earn(pay) : addCash(pay)
       sfx.checkpoint()
       toast(`Checkpoint ${passed}/${TRIP.checkpoints.length}!${pay ? ` +$${pay} for ${occupied.size} prisoner${occupied.size > 1 ? 's' : ''} aboard` : ' (no prisoners aboard: no pay)'}`, pay ? 'good' : undefined)
       deps.onCheckpoint?.(G.z + TRIP.checkpoints[passed - 1] * TRIP.length) // prisoners' per-mile pay
@@ -570,6 +608,7 @@ export function createTrip(workshop, ride, deps) {
     place()
     script.pin = seat
     if (s.driver) {
+      crew?.claimWheel(true)
       if (phase === 'parked') {
         ordering = true
         document.exitPointerLock?.()
@@ -594,6 +633,7 @@ export function createTrip(workshop, ride, deps) {
     const B = spot.stand
     toWorld([B.x, B.y + 0.03, B.z], tmp)
     script.pin = null
+    if (spot.driver) crew?.claimWheel(false)
     spot = null
     ordering = false
     setUi()
@@ -601,15 +641,19 @@ export function createTrip(workshop, ride, deps) {
   }
   function accept() {
     if (!ordering) return
-    const notYet = deps.canAccept?.() // the depot tutorial: weld + fuel first
+    const notYet = deps.canAccept?.() || crew?.blocker() // the depot tutorial; a team: all aboard
     if (notYet) {
       sfx.error()
       toast(notYet, 'bad')
       return
     }
     sfx.click()
-    sfx.engineStart()
     ordering = false
+    setOff()
+  }
+  // The order is taken (here, or by the teammate at the wheel): the bus is on the road.
+  function setOff() {
+    sfx.engineStart()
     phase = 'trip'
     setDoor(true) // the door shuts before the bus moves off
     stillFor = 0
@@ -947,6 +991,74 @@ export function createTrip(workshop, ride, deps) {
     toast('Out of fuel! Refill at a fuel station, or pour a jerry can into the fuel cap (door side).', 'bad')
   }
 
+  // --- Following a teammate's bus (crew.js) --------------------------------
+  // One step of the owner's bus: its pose and drivetrain; the body, the cab and the carried
+  // riders then work exactly as when driving.
+  function follow(s, dt) {
+    if (!s) {
+      bus.speed = bus.ax = bus.ay = bus.yawRate = 0
+      return
+    }
+    const v0 = bus.speed
+    bus.x = s.x
+    bus.z = s.z
+    bus.h += Math.atan2(Math.sin(s.h - bus.h), Math.cos(s.h - bus.h))
+    bus.speed = s.v
+    bus.yawRate = s.yr
+    bus.steer = s.st
+    bus.angle = bus.steer * D.maxSteer
+    dt_.thr = s.thr
+    dt_.rpm = s.rpm
+    dt_.brk = dt_.slip = 0
+    bus.ax += (Math.max(-30, Math.min(30, (bus.speed - v0) / dt)) - bus.ax) * damp(6, dt)
+    bus.ay = -bus.speed * bus.yawRate
+    ride.roll(bus.speed * dt)
+    mph = Math.abs(bus.speed) * D.mphPerMs
+    ride.setControls(bus.steer, -bus.angle, mph)
+  }
+  // What the owner's snapshot says about the shared bus: door, engine, fuel, condition, time.
+  function adopt(s) {
+    running = s.run
+    if (s.door !== doorShut) {
+      setDoor(s.door)
+      sfx.door()
+    }
+    if (s.unl) fuel.setUnlimited()
+    else fuel.set(s.fuel)
+    cond.engine = s.eng
+    for (let i = 0; i < 4; i++) cond.tyres[i] = s.tyres[i]
+    if (cond.cage !== s.cage) setCage(s.cage)
+    if (Math.abs((s.day - clock.day) * 24 + s.hours - clock.hours) > 0.05) {
+      clock.day = s.day
+      clock.hours = s.hours
+    }
+    checkCondition()
+  }
+  // The teammate at the wheel took the order: our bus leaves with theirs.
+  function joinRide() {
+    const s = crew?.following ? crew.busLatest : null
+    if (!s || s.ph === 'parked' || (phase !== 'off' && phase !== 'parked')) return
+    if (phase === 'off') deps.onTeamDrive?.() // still in the depot job: it is left behind
+    if (phase !== 'parked') return
+    if (spot?.driver) standUp()
+    ordering = false
+    setOff()
+  }
+  // A teammate changed the shared bus; we own it.
+  crew?.onOp((op, a, b) => {
+    if (!onRoad()) return
+    if (op === 'fuelAdd') fuel.add(Math.max(0, a))
+    else if (op === 'fuelSet') fuel.set(Math.max(0, a))
+    else if (op === 'fuelUnlimited') fuel.setUnlimited()
+    else if (op === 'cage') setCage(a)
+    else if (op === 'fix') {
+      if (a === 10) cond.engine = b
+      else if (a >= 0 && a < 4) cond.tyres[a] = b
+    }
+    fuelShown = ''
+    checkCondition()
+  })
+
   // One physics tick, after the player has stepped: move the bus, carry whoever is
   // aboard (seated or on foot) with it, move the cabin colliders to the new pose.
   const oldP = new Vector3()
@@ -961,6 +1073,7 @@ export function createTrip(workshop, ride, deps) {
     p.z = carryV.z + O.z - origin.z + bus.z
   }
   onLateTick((step) => {
+    simT += step
     if (phase === 'off' || phase === 'done') return
     prevP.copy(currP)
     prevQ.copy(currQ)
@@ -971,21 +1084,25 @@ export function createTrip(workshop, ride, deps) {
       const h0 = bus.h
       const dt = step * (deps.timeScale?.() ?? 1)
       // Sub-step the driving so a big dt (dev timeScale) still checks the rails.
-      for (let left = dt; left > 1e-6; left -= MAX_STEP) {
+      const theirs = following()
+      const s = theirs ? crew.sample(step) : null
+      for (let left = theirs ? step : dt; left > 1e-6; left -= MAX_STEP) {
         const h = Math.min(MAX_STEP, left)
-        drive(h)
+        if (theirs) follow(s, h)
+        else drive(h)
         settle()
         stepBody(h)
         bodyHits()
         cabFeel(h)
-        if (phase === 'trip' && bus.z + NOSE > roadEnd - 4) arrive()
+        if (phase === 'trip' && (theirs ? s && s.ph === 'arrived' : bus.z + NOSE > roadEnd - 4)) arrive()
       }
+      if (s) adopt(s)
       place()
       ride.setWheelDrop?.(susp.drop)
       if (riding) carryPlayer(carry, bus.h - h0)
       syncBody()
       // Get off anywhere: once the bus has stood still a moment the door opens; it shuts as it moves off.
-      if (phase === 'trip') {
+      if (phase === 'trip' && !theirs) {
         stillFor = Math.abs(bus.speed) < TRIP.door.stopBelow ? stillFor + step : 0
         const shut = stillFor < TRIP.door.openAfter
         if (shut !== doorShut) {
@@ -1154,10 +1271,35 @@ export function createTrip(workshop, ride, deps) {
     },
     seat: seatView,
     // The tank (fuel.js): station.js pumps / pours into it.
-    fuel,
+    fuel: sharedFuel,
+    // The shared ride (crew.js): a teammate drives this bus.
+    get following() {
+      return following()
+    },
+    // The bus as its owner sends it to the team (null while it is still in the depot).
+    snapshot() {
+      if (phase !== 'trip' && phase !== 'arrived' && phase !== 'done') return null
+      return {
+        t: simT, ph: phase === 'trip' ? 'trip' : 'arrived', x: bus.x, z: bus.z, h: bus.h, v: bus.speed, yr: bus.yawRate, st: bus.steer,
+        thr: dt_.thr, rpm: dt_.rpm, door: doorShut, run: running, fuel: fuel.unlimited ? 0 : fuel.gallons, unl: fuel.unlimited,
+        eng: cond.engine, tyres: cond.tyres, cage: cond.cage, day: clock.day, hours: clock.hours,
+      }
+    },
+    // The seat this player is in (SEATS index, -1 on foot), and this frame's drawn bus pose.
+    get seatIndex() {
+      return spot ? SEATS.indexOf(spot) : -1
+    },
+    viewQuat: viewQ,
+    toView(p, v) {
+      return toView([p.x, p.y, p.z], v)
+    },
     // The cabin's group (bus frame) and seat i's spot, for prisoners breaking free (combat.js).
     get rideRoot() {
       return ride.root
+    },
+    // A teammate sits there (crew.js).
+    seatBusy(i) {
+      return !!crew?.seatTaken(i)
     },
     seatPoint(i) {
       return SEATS[i]
@@ -1183,7 +1325,10 @@ export function createTrip(workshop, ride, deps) {
     get tyreAvg() {
       return tyreAvg()
     },
-    setCage,
+    setCage(v) {
+      share('cage', v)
+      setCage(v)
+    },
     // A bandit roadblock ahead (hazards.js): the bus stops short of route z (null = none).
     setHazardBlock(z) {
       roadBlockZ = z ?? Infinity
@@ -1193,7 +1338,7 @@ export function createTrip(workshop, ride, deps) {
     // UPGRADES runflat.tyre) or false (nothing more to lose).
     puncture(i, take = false) {
       const rf = !take && hasUpgrade('runflat') ? upgrade('runflat').tyre : 0
-      if (cond.tyres[i] <= rf) return false
+      if (following() || cond.tyres[i] <= rf) return false // the owner's wheels do the hitting
       cond.tyres[i] = rf
       fuelShown = ''
       checkCondition()
@@ -1215,6 +1360,8 @@ export function createTrip(workshop, ride, deps) {
     },
     // Fix: 'engine' / 'cage' to `to`, or tyre i (0..3) to 100; refreshes the warnings.
     fix(part, to = 100) {
+      if (part === 'cage') share('cage', to)
+      else share('fix', part === 'engine' ? 10 : part, to)
       if (part === 'engine') cond.engine = to
       else if (part === 'cage') setCage(to)
       else if (typeof part === 'number') cond.tyres[part] = to
@@ -1253,6 +1400,7 @@ export function createTrip(workshop, ride, deps) {
     standUp,
     // Dev / testing: put the stopped bus at route (x, z) heading h (seated riders come along).
     parkAt(x, z, h) {
+      if (following()) return // not ours to move
       bus.x = x
       bus.z = z
       bus.h = h
@@ -1350,7 +1498,7 @@ export function createTrip(workshop, ride, deps) {
         let bestD = Infinity
         for (let si = 0; si < SEATS.length; si++) {
           const st = SEATS[si]
-          if (occupied.has(si)) continue // a prisoner sits there
+          if (occupied.has(si) || crew?.seatTaken(si) || (st.driver && crew?.wheelTaken)) continue // taken
           // Within reach, and on the same level (the driver's seat is up on its platform).
           if (Math.hypot(st.x - lx, st.z - lz) > TRIP.seatReach || Math.abs(st.stand.y - local.y) > 0.5) continue
           const d = Math.hypot(st.x - ax, st.z - az)
@@ -1391,6 +1539,12 @@ export function createTrip(workshop, ride, deps) {
     // Per frame while in the workshop: draws the bus at this frame's pose, runs the
     // trip UI, and the cockpit camera. Returns true when the trip owns the camera.
     update(dt, camera) {
+      joinRide()
+      if (spot?.driver && crew?.wheelTaken) {
+        toast('A teammate got to the wheel first.', 'bad')
+        standUp()
+      }
+      if (spot?.driver) crew?.claimWheel(true)
       if (phase === 'off') return false
       // Headlights with the dark (and the engine running, or parked in the depot).
       const dark = deps.night?.() ?? 0
@@ -1414,7 +1568,7 @@ export function createTrip(workshop, ride, deps) {
         mphEl.textContent = Math.round(mph)
         setUi()
         // Refilled after running dry: the engine turns over again.
-        if (!running && !fuel.empty && phase === 'trip') {
+        if (!running && !fuel.empty && phase === 'trip' && !following()) {
           running = true
           sfx.engineStart()
         }
